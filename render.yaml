@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: ultra-1v1
+    runtime: node
+    plan: free
+    region: singapore # pick the one nearest to the players: oregon, ohio, virginia, frankfurt, singapore
+    buildCommand: npm ci
+    startCommand: npm start
