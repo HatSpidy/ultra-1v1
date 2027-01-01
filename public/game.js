@@ -8,6 +8,7 @@ import { createView } from './view.js';
 import { hud } from './hud.js';
 import { sfx } from './sfx.js';
 import { practiceLink } from './bot.js';
+import { cleanName } from './rules.js';
 import { createOkGame } from './okgame.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,8 +41,10 @@ if (!/^[a-z0-9]{1,12}$/.test(room ?? '')) {
   history.replaceState(null, '', url);
 }
 // The link opens the mode it was copied in
-function linkFor(overkill) {
-  if (overkill) url.searchParams.set('mode', 'overkill'); else url.searchParams.delete('mode');
+function linkFor() {
+  for (const [key, value] of [['mode', mode === 'practice' || mode === 'room' ? null : mode], ['hits', mode === 'anyone' ? $('hits').value : null]]) {
+    if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
+  }
   history.replaceState(null, '', url);
   $('link').value = url.href;
 }
@@ -212,11 +215,12 @@ function slotNote(theirs) {
 }
 
 // ---------- network ----------
+let myName = '', names = {}, friends = 0, lastScore = null; // names: by id. friends: how many of the others came with the same link
 let ws, drawing = false, started = false, // started: pressed Play since joining
    mode = 'room'; // 'room': by link, 'anyone' and 'snipe': a free-for-all with whoever is there, 'practice': the bot, 'overkill': teams and cards, see okgame.js
 const isOpen = () => mode === 'anyone' || mode === 'snipe';
 const code = () => (mode === 'anyone' ? $('hits').value : mode === 'snipe' ? 'snipe' : room);
-$('hits').value = localStorage.getItem('hits') === 'one' ? 'one' : 'any';
+$('hits').value = (url.searchParams.get('hits') ?? localStorage.getItem('hits')) === 'one' ? 'one' : 'any';
 $('hits').onchange = () => { localStorage.setItem('hits', $('hits').value); setMode(mode); };
 const send = (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
 MAPS.forEach((m, i) => m.open || $('map').add(new Option(m.name, i)));
@@ -235,13 +239,15 @@ function sendState() {
 // for moves the server checks against where we are right now
 const act = (m) => { sendState(); send(m); };
 const showStatus = () => hud.status(mode === 'overkill' && myId !== null && !drawing ? ok.statusText() : mode === 'practice' ? 'Practice match against the bot' : myId === null ? 'Connecting...' : drawing ? 'Connected. Loading the map...'
-  : isOpen() ? (players > 1 ? `${players} of 5 players are in` : 'Only you are in. Warm up until someone joins.')
-    : players > 1 ? '2 of 2 players are in' : '1 of 2 players is in. Send the link to your opponent.');
+  : isOpen() ? (players > 1 ? `${players} of 5 players are in` : 'Only you are in. Send the link to your friends, or warm up until someone joins.')
+    : players > 1 ? `${rival()} is in. Press Play.` : '1 of 2 players is in. Send the link to your opponent.');
 
 // ---------- opponents ----------
 const COLOURS = [0xff4a3d, 0x3da2ff, 0xffd02e, 0x3fe070, 0xd66bff]; // by id, in the free-for-all
 const colour = (id) => (mode === 'overkill' ? ok.colour(id) : isOpen() ? COLOURS[id] : undefined);
-const who = (id) => ({ name: id === myId ? 'You' : isOpen() ? `Player ${id + 1}` : 'Foe', colour: colour(id) ?? (id === myId ? 0xff9c38 : 0xff3d2a) });
+const nameOf = (id) => (id === myId ? 'You' : mode === 'practice' ? 'Bot' : names[id] ?? 'Somebody');
+const rival = () => { const id = Object.keys(names).find((i) => Number(i) !== myId); return id === undefined ? 'Foe' : nameOf(Number(id)); };
+const who = (id) => ({ name: nameOf(id), colour: colour(id) ?? (id === myId ? 0xff9c38 : 0xff3d2a) });
 function foeOf(id) {
   if (!foes.has(id)) foes.set(id, { id, snaps: createSnapshots(), body: view.enter(colour(id)), dead: false, hook: null, pose: null });
   return foes.get(id);
@@ -273,7 +279,7 @@ const flat = (a, b) => { const x = b.x - a.x, z = b.z - a.z, n = Math.hypot(x, z
 
 // ---------- overkill: what that mode may use from here ----------
 ok = createOkGame({
-  view, sfx, hud, send, act: (m) => act(m), foes, foeOf, playing, shake,
+  view, sfx, hud, send, name: (id) => nameOf(id), act: (m) => act(m), foes, foeOf, playing, shake,
   id: () => myId, me: () => me, dead: () => dead, aim: () => ({ yaw, pitch }), status: () => showStatus(),
   // who can be hit, by id, where they are drawn
   targets: () => upright().map((f) => ({ id: f.id, x: f.pose.x, y: f.pose.y, z: f.pose.z, h: f.pose.h })),
@@ -309,7 +315,7 @@ const on = {
     setLocked(false);
     if (playing()) send({ t: 'ready', on: true });
     if (m.kept) foes.forEach((f) => f.snaps.reset()); // another line has another delay
-    else { dropAll(); started = playing(); }
+    else { dropAll(); lastScore = null; started = playing(); }
     sendLoadout();
   },
   loadout(m) { if (!isOpen()) slotNote(m.w); },
@@ -328,11 +334,16 @@ const on = {
   },
   players(m) {
     players = m.n;
+    friends = m.friends ?? 0;
+    names = m.names ?? {};
+    hud.setFoe(rival());
+    if (lastScore) on.score(lastScore);
     if (players < 2) { slotNote(); if (!isOpen()) send({ t: 'coins', on: $('coin').value === 'on' }); } // the first one in decides
     showStatus();
   },
-  gone(m) { drop(m.id); },
+  gone(m) { drop(m.id); if (lastScore) delete lastScore.s[m.id]; },
   score(m) {
+    lastScore = m;
     const ids = Object.keys(m.s).map(Number);
     ids.forEach((id) => id !== myId && foeOf(id));
     hud.setScore(m.s[myId] ?? 0, m.s[ids.find((id) => id !== myId)] ?? 0);
@@ -461,12 +472,12 @@ const on = {
 function setMode(next) {
   mode = next;
   setMoves(mode === 'snipe');
-  linkFor(mode === 'overkill');
+  linkFor();
   ok.show(mode === 'overkill');
   for (const el of document.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
   leave();
   slotNote();
-  changing = setTimeout(connect, 250); // the arrow keys may pass over a mode
+  if (myName) changing = setTimeout(connect, 250); // the arrow keys may pass over a mode
 }
 document.querySelectorAll('[name=mode]').forEach((el) => { el.onchange = () => setMode(el.value); });
 const key = Math.random().toString(36).slice(2); // takes our seat back after a cut in the line
@@ -477,30 +488,56 @@ function leave() {
   ws = null;
   old?.close();
   myId = null;
-  players = 0;
+  players = friends = lost = 0;
+  names = {};
+  lastScore = null;
   dropAll();
   showStatus();
 }
-// spare: a second line beside the one in use. It only takes over if it leads to our seat, or to other players.
+// On Vercel several copies of the server may run, and a new line can reach any of them. So each line first hears who is there
+// ("peek") and takes a seat only where it should. spare: a second line beside the one in use.
+let home = null, // the copy of the server our seat is on
+  since = 0, // when this line began
+  lost = 0; // when a line with others on it was cut, to find back to them
+const MINUTE = 60000;
+function better(m) {
+  if (m.kept) return performance.now() - since > 2 * MINUTE; // our own seat, with a fresh line: Vercel ends each after 5 minutes
+  if (m.full) return false;
+  // The smaller group goes to the bigger one. Of two alike those in the menu go to those who play, or else one fixed side moves, so that they never swap places
+  const go = (theirs, mine) => theirs > mine || (theirs === mine && (m.on === playing() ? m.srv < home || ((m.srv === home || looks > 8) && Math.random() < 0.3) : m.on));
+  if (players < 2) return m.others > 0 && go(m.others, 1);
+  if (mode === 'room' || (mode === 'overkill' && ok.running)) return false;
+  if (m.friends || friends) return m.friends > 0 && go(m.friends, friends + 1);
+  return !playing() && go(m.others, players); // two groups become one
+}
 function connect(spare = false) {
+  const q = new URLSearchParams({ room: code(), key, with: room, name: myName, peek: 1, ...(mode === 'overkill' && { mode }) });
+  const spot = () => `${mode} ${code()}`, asked = spot();
   const mine = mode === 'practice' ? practiceLink({ level: () => $('level').value, active: playing, map: Number($('map').value) })
-    : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${code()}&key=${key}${mode === 'overkill' ? '&mode=overkill' : ''}`);
+    : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?${q}`);
   if (!spare) ws = mine;
-  let early = [], kept = false;
+  let early = [], srv = null;
   const patience = setTimeout(() => { if (early) mine.close(); }, 7000); // a line that stays silent: try another
   const hear = (m) => ((mode === 'overkill' && ok.on[m.t]) || on[m.t])?.(m);
   mine.onmessage = (e) => {
     const m = JSON.parse(e.data);
+    if (early && asked !== spot()) { mine.close(); return; } // the mode was changed meanwhile
     if (!early) { if (mine === ws) hear(m); return; }
+    if (m.t === 'peek') {
+      srv = m.srv;
+      const away = !spare && lost && !m.kept && srv !== home && performance.now() - lost < 8000; // our seat waits elsewhere
+      if (away || (spare && !(ws && better(m)))) mine.close(); else mine.send('{"t":"sit"}');
+      return;
+    }
     early.push(m);
-    if (m.t === 'hello') kept = m.kept;
     if (m.t !== 'players') return;
     if (mine !== ws) {
-      if (!kept && m.n < 2) return mine.close();
       const old = ws;
       ws = mine;
       old?.close();
     }
+    home = srv;
+    lost = 0;
     early.forEach(hear);
     early = null;
     plan();
@@ -508,29 +545,61 @@ function connect(spare = false) {
   mine.onclose = (e) => {
     clearTimeout(patience);
     if (mine !== ws) return;
-    if (e.code === 4001 && myId === null) return hud.status('This room is full. Remove ?room=... from the address for a new one.');
-    hud.status('Connection lost. Reconnecting...');
-    if (players > 1) hud.message('RECONNECTING', 1500);
     ws = null;
-    changing = setTimeout(connect, 300 + Math.random() * 700);
+    clearTimeout(changing);
+    if (e.code === 4001) {
+      hud.status('This room is full. Trying again...');
+      changing = setTimeout(connect, 2500);
+      return;
+    }
+    if (!lost && players > 1) { lost = performance.now(); hud.message('RECONNECTING', 1500); }
+    hud.status('Connection lost. Reconnecting...');
+    changing = setTimeout(connect, 200 + Math.random() * 300);
   };
 }
-// Vercel ends every connection after 5 minutes, so move to a new one before that. And when nobody is here yet,
-// look again now and then: Vercel may have put the others on another copy of the server.
+// Look around now and then: for the friends while nobody is here, for a bigger group in the menu, and for a fresh line in time.
 function plan() {
   clearTimeout(changing);
   if (mode === 'practice') return;
-  const since = performance.now();
-  let soon = 1; // right at the start look twice quickly: the friend may have just opened the link
-  const check = () => {
-    const age = performance.now() - since;
-    if (ws && (age > 240000 || (players < 2 && age > 2000))) connect(true);
-    changing = setTimeout(check, soon-- > 0 ? 4000 : 8000 + Math.random() * 4000);
-  };
-  changing = setTimeout(check, 2500 + Math.random() * 1000);
+  since = performance.now();
+  looks = 0;
+  look(1500);
+}
+let looks = 0;
+function look(wait) {
+  clearTimeout(changing);
+  changing = setTimeout(() => {
+    if (ws && (players < 2 || performance.now() - since > 2 * MINUTE || (mode !== 'room' && !playing()))) connect(true);
+    look(looks++ < 10 ? 1500 + Math.random() * 1000 : 5000 + Math.random() * 2000);
+  }, wait);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ws && home && mode !== 'practice') look(0); }); // back from sending the link
+
+// ---------- your name: asked before anything else, and kept ----------
+function setName(v) {
+  const name = cleanName(v);
+  if (!name) return false;
+  myName = name;
+  localStorage.setItem('name', name);
+  $('name').value = name;
+  return true;
+}
+$('name').onchange = () => { if (setName($('name').value)) send({ t: 'name', v: myName }); else $('name').value = myName; };
+$('welcome').onsubmit = (e) => {
+  e.preventDefault();
+  if (!setName($('first').value)) { $('first').value = ''; return $('first').focus(); }
+  $('welcome').hidden = true;
+  $('menu').inert = false;
+  $('play').focus();
+  connect();
+};
+if (!setName(localStorage.getItem('name'))) {
+  $('welcome').hidden = false;
+  $('menu').inert = true;
+  $('first').focus();
 }
 // some browsers remember the choice when the page is loaded again
-const first = url.searchParams.get('mode') === 'overkill' ? 'overkill' : 'room';
+const first = ['anyone', 'snipe', 'overkill'].find((m) => m === url.searchParams.get('mode')) ?? 'room';
 document.querySelector(`[name=mode][value=${first}]`).checked = true;
 setMode(first);
 

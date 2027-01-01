@@ -4,7 +4,7 @@
 export const TEAMS = [{ name: 'TEAM A', colour: 0xff4a3d }, { name: 'TEAM B', colour: 0x3da2ff }, { name: 'TEAM C', colour: 0x3fe070 }];
 // picks: cards chosen before the first round, and by each winner after a round. choice: cards on offer per pick.
 // storm: seconds into a round when the air starts to burn, so that nobody hides for ever
-export const MATCH = { wins: 5, start: 3, win: 3, lose: 0, choice: 3, pickTime: 45, countdown: 3, storm: 90, after: 3.5, sizes: [1, 2, 3], map: 5 };
+export const MATCH = { wins: 5, start: 1, win: 0, lose: 1, choice: 3, pickTime: 25, countdown: 3, storm: 90, after: 3.5, sizes: [1, 2, 3], map: 5 };
 export const BASE = { hp: 100, dmg: 25, head: 1.5, ammo: 6, cd: 0.32, reload: 1.5, shield: 0.6, regen: 4, speed: 130, gravity: 14, size: 0.09 };
 
 // Share of the base: hp, dmg, cd, speed, gravity. Added to it: reload and regen in seconds, ammo, spread in degrees, shots, bounces.

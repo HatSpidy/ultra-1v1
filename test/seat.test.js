@@ -19,7 +19,7 @@ test('a second line of the same player takes the seat without disturbing the mat
   assert.deepEqual(b.last('s').g, [1, 2, 3]);
   a2.leave(); b.leave();
 });
-test('cut off: the seat waits and hears what it missed, then is given up', async () => {
+test('cut off: the seat waits and hears what it missed, then is given up', async (t) => {
   const rooms = createRooms(), a = sit(rooms, 'a'), b = sit(rooms, 'b');
   a.receive(state); b.receive(state);
   b.got.length = 0;
@@ -29,8 +29,9 @@ test('cut off: the seat waits and hears what it missed, then is given up', async
   assert.equal(b.last('players'), undefined);
   const a2 = sit(rooms, 'a');
   assert.ok(a2.last('punch'));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   a2.leave(true);
-  await wait(3100);
+  t.mock.timers.tick(10100);
   assert.equal(b.last('players').n, 1);
   b.leave();
 });
@@ -190,4 +191,18 @@ test('normal damage elsewhere, and a sniper rifle kills with one hit', () => {
   assert.equal(snipe.hp(), HP - WEAPONS[4].dmg);
   snipe.shoot(7);
   assert.equal(snipe.hp(), 0);
+});
+test('a link brings friends into the same free-for-all, whatever else is open', () => {
+  const rooms = createRooms(), come = (key, tag, name) => { const got = []; const p = rooms.join('snipe', (m) => got.push(m), key, { tag, name }); return { ...p, last: (t) => got.findLast((m) => m.t === t) }; };
+  const crowd = ['a', 'b', 'c', 'd', 'e'].map((k) => come(k, k)), host = come('h', 'link', 'Ann');
+  crowd[0].leave(); // now the other one is the fullest with a seat left
+  assert.deepEqual(rooms.peek('snipe', 'f', 'link'), { kept: false, others: 1, friends: 1, on: false, full: false });
+  const friend = come('f', 'link', ' <b>Ann</b>\n');
+  assert.deepEqual([host.last('players').n, host.last('players').friends], [2, 1]);
+  assert.deepEqual(Object.values(friend.last('players').names), ['Ann', 'bAnn/b']);
+  const twin = come('g', 'link', 'ann');
+  assert.deepEqual(twin.last('players').names, { 0: 'Ann', 1: 'bAnn/b', 2: 'ann 2' });
+  friend.receive({ t: 'name', v: 'Ben' });
+  assert.equal(host.last('players').names[1], 'Ben');
+  assert.equal(come('z', 'other').last('players').friends, 0);
 });

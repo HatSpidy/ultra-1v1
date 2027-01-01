@@ -89,6 +89,10 @@
   #panel { margin: auto; width: min(920px, 100%); }
   h1 { font-size: clamp(40px, 8vw, 84px); line-height: .95; letter-spacing: -.01em; }
   h1 span { color: var(--red); }
+  #welcome { position: fixed; inset: 0; z-index: 5; display: grid; place-content: center; gap: 10px; width: 100%; padding: 24px; grid-template-columns: min(420px, 100%); background: var(--ink); }
+  #welcome label { font-size: 20px; }
+  #welcome #first { font-size: 22px; padding: 12px; }
+  #welcome button { font-size: 24px; padding: 13px; background: var(--red); color: #140504; }
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 28px 48px; margin-top: 22px; }
   button { border: 0; border-radius: 4px; background: #ffffff1c; color: var(--bone); font-size: 16px; padding: 8px 16px; cursor: pointer; }
   button:hover { background: #ffffff30; }
@@ -110,7 +114,7 @@
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); column-gap: 12px; }
   .slots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 12px; }
   #link { flex: 1; min-width: 0; }
-  #link, select { width: 100%; padding: 8px 10px; font: inherit; color: var(--bone); background: #161214; border: 1px solid #ffffff38; border-radius: 4px; }
+  #link, #name, #first, select { width: 100%; padding: 8px 10px; font: inherit; color: var(--bone); background: #161214; border: 1px solid #ffffff38; border-radius: 4px; }
   .slots select { padding: 8px 2px; font-size: 13px; }
   select:disabled { opacity: .5; }
   option { color: var(--bone); background: #161214; }
@@ -146,7 +150,7 @@
   <div id="hurt"></div>
   <div id="crosshair"><svg viewBox="-20 -20 40 40" aria-hidden="true"></svg></div>
   <svg id="hit" viewBox="0 0 34 34" aria-hidden="true"><path d="M4 4l7 7M30 4l-7 7M4 30l7-7M30 30l-7-7"/><path class="ring" d="M17 6.5a10.5 10.5 0 1 0 .01 0"/></svg>
-  <div id="score"><small>You</small><span id="mine">0</span><span class="sep"></span><span id="foe">0</span><small>Foe</small></div>
+  <div id="score"><small>You</small><span id="mine">0</span><span class="sep"></span><span id="foe">0</span><small id="foename">Foe</small></div>
   <ol id="board" hidden></ol>
   <ul id="feed"></ul>
   <div id="flow">
@@ -162,6 +166,13 @@
   </div>
   <div id="gun"><div id="weapon"></div><div id="coins"></div><div id="speed">0 m/s</div></div>
 </div>
+
+<form id="welcome" hidden>
+  <h1>ULTRA <span>1V1</span></h1>
+  <label for="first">What is your name?</label>
+  <input id="first" maxlength="16" autocomplete="nickname" spellcheck="false">
+  <button>Continue</button>
+</form>
 
 <main id="menu">
   <div id="panel">
@@ -180,13 +191,15 @@
         <p class="about" data-for="anyone" hidden>Everybody against everybody, up to 5 players, no hook. You join the fight at once. First to 15 kills wins.</p>
         <p class="about" data-for="snipe" hidden>Sniper rifles on the big map, up to 5 players, with slower movement. One shot kills. First to 15 wins.</p>
         <p class="about" data-for="practice" hidden>Practice alone against a bot. First to 10 kills wins.</p>
-        <p class="about" data-for="overkill" hidden>Teams of 1, 2 or 3 with only a pistol, and cards that stack. Win a round to get three more. First team to 5 rounds wins.</p>
+        <p class="about" data-for="overkill" hidden>Teams of 1, 2 or 3 with only a pistol, and cards that stack. Everybody starts with one card, and whoever loses a round gets another. First team to 5 rounds wins.</p>
+        <label for="name">Your name</label>
+        <input id="name" maxlength="16" autocomplete="nickname" spellcheck="false">
         <div id="okteams" data-for="overkill" hidden></div>
         <button id="play" autofocus>Play</button>
         <p id="status" aria-live="polite"></p>
         <p id="rescued" class="note" hidden>The game stopped suddenly last time, so Graphics is on Low now. You can change it below.</p>
-        <div data-for="room overkill">
-          <label for="link">Room link: send it to who you play with</label>
+        <div data-for="room anyone snipe overkill">
+          <label for="link">Link: friends who open it come to you, in this mode</label>
           <div class="row"><input id="link" readonly><button id="copy">Copy</button></div>
         </div>
         <div class="pair">

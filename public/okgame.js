@@ -13,6 +13,7 @@ export function createOkGame(game) {
   const ui = createOkui({
     team: (i) => send({ t: 'team', i }), size: (n) => send({ t: 'size', n }), card: (i) => send({ t: 'card', i }),
     leave: () => { send({ t: 'quit' }); hand = []; ui.hand(hand); },
+    name: game.name,
   });
   const fx = createOkfx(view.scene, view.fx, sfx);
   const boxes = MAPS[MATCH.map].boxes;
@@ -23,7 +24,7 @@ export function createOkGame(game) {
   const player = (id) => room.players.find((p) => p.id === id);
   const team = (id) => player(id)?.team ?? null;
   const colour = (id) => TEAMS[team(id)]?.colour ?? 0xb8c0c8;
-  const who = (id) => ({ name: id === game.id() ? 'You' : id === undefined ? 'The storm' : `Player ${id + 1}`, colour: id === undefined ? 0xffa040 : colour(id) });
+  const who = (id) => ({ name: id === undefined ? 'The storm' : game.name(id), colour: id === undefined ? 0xffa040 : colour(id) });
   const rivals = (id) => game.targets().filter((f) => team(f.id) !== team(id) && team(f.id) !== null);
   const poseOf = (id) => () => (id === game.id() ? (game.dead() ? null : game.me()) : foes.get(id)?.pose ?? null);
   const now = () => performance.now();
@@ -191,7 +192,7 @@ export function createOkGame(game) {
     round(m) {
       const t = team(game.id()), won = m.won !== null && m.won === t;
       stormAt = Infinity;
-      ui.banner(m.won === null ? 'NOBODY LEFT' : `${TEAMS[m.won].name} WINS${m.over ? ' THE MATCH' : ''}`, m.over ? 'Back to the menu. All cards are gone' : won ? `${MATCH.win} more cards for you` : '', TEAMS[m.won]?.colour, m.over ? 6500 : 3000);
+      ui.banner(m.won === null ? 'NOBODY LEFT' : `${TEAMS[m.won].name} WINS${m.over ? ' THE MATCH' : ''}`, m.over ? 'Back to the menu. All cards are gone' : t === null ? '' : won ? 'The losers get a card' : 'You get another card', TEAMS[m.won]?.colour, m.over ? 6500 : 3000);
       if (won) sfx.play('win');
     },
     fire(m) {

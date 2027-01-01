@@ -132,7 +132,7 @@ export function createOkui(on) {
         const here = players.filter((p) => p.team === i);
         el.classList.toggle('mine', own === i);
         list.replaceChildren(...Array.from({ length: Math.max(size, here.length) }, (_, n) => {
-          const p = here[n], li = make('li', p ? '' : 'free', p ? (p.id === me ? 'You' : `Player ${p.id + 1}`) : 'Free');
+          const p = here[n], li = make('li', p ? '' : 'free', p ? on.name(p.id) : 'Free');
           if (p?.ready && !fighting) li.append(...html(make('div'), TICK).children);
           return li;
         }));
@@ -157,7 +157,7 @@ export function createOkui(on) {
       if (choice?.key === key) return;
       const now = performance.now(), running = !!choice;
       choice = { key, cards, until, from: choice?.until === until ? choice.from : now, at: 1.5, done: false };
-      title.replaceChildren('CHOOSE A CARD', make('span', '', left > 1 ? `  ${left} LEFT` : '  LAST ONE'));
+      title.replaceChildren('CHOOSE A CARD', make('span', '', left > 1 ? `  ${left} LEFT` : ''));
       cardsBox.replaceChildren(...cards.map(face));
       pile(owns, owned);
       ownedBox.style.visibility = owned.length ? '' : 'hidden';

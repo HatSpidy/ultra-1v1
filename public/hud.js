@@ -115,6 +115,7 @@ export const hud = {
       el.classList.toggle('full', fill === 1);
     });
   },
+  setFoe(name) { $('foename').textContent = name; },
   setScore(mine, foe) {
     $('mine').textContent = mine;
     $('foe').textContent = foe;

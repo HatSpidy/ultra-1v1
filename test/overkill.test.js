@@ -24,9 +24,10 @@ function table(t, n) {
   return { players: Array.from({ length: n }, sit), sit, wait: (ms) => { for (let i = 0; i < ms; i += 50) mock.timers.tick(50); } };
 }
 const room = (p) => p.last('room');
-// a started match with the wanted cards in hand. hands: names per player
+// a started match with the wanted cards in hand, three for everybody. hands: names per player
 function match(t, n, hands, teams) {
-  const g = table(t, n), { players } = g;
+  const g = table(t, n), { players } = g, { start } = MATCH;
+  MATCH.start = 3;
   const want = hands.map((h) => h.map(id));
   players.forEach((p, i) => p.say('team', { i: teams?.[i] ?? i % 2 }));
   // the offers are dealt with Math.random: steer it so the first card on offer is the wanted one
@@ -39,6 +40,7 @@ function match(t, n, hands, teams) {
   players.forEach((p) => p.say('ready', { on: true }));
   players.forEach((p, i) => { for (let j = 1; j <= MATCH.start; j++) { if (q[i][j] !== undefined) steer(q[i][j]); p.say('card', { i: 0 }); } });
   Math.random = real;
+  MATCH.start = start;
   players.forEach((p, i) => assert.deepEqual(room(players[0]).players[i].cards, q[i], `hand of ${i}`));
   g.go = () => { players.forEach((p, i) => p.at(0, i * 5)); g.wait(MATCH.countdown * 1000); players.forEach((p, i) => p.at(0, i * 5)); };
   g.n = 0;
@@ -71,31 +73,29 @@ test('one team alone cannot start', (t) => {
   a.say('ready', { on: true }); b.say('ready', { on: true });
   assert.equal(room(a).phase, 'lobby');
 });
-test('three cards each, one at a time, then the round begins', (t) => {
+test('one card each, then the round begins', (t) => {
   const { players: [a, b] } = table(t, 2);
   for (const p of [a, b]) p.say('ready', { on: true });
-  assert.equal(a.last('offer').left, 3);
+  assert.equal(a.last('offer').left, 1);
   assert.equal(new Set(a.last('offer').cards).size, 3);
-  const taken = [];
-  for (let i = 0; i < 5; i++) { if (a.last('offer').left) taken.push(a.last('offer').cards[1]); a.say('card', { i: 1 }); }
-  assert.deepEqual(room(a).players[0].cards, taken);
-  assert.equal(taken.length, 3, 'not more');
+  const wanted = a.last('offer').cards[1];
+  for (let i = 0; i < 3; i++) a.say('card', { i: 1 });
+  assert.deepEqual(room(a).players[0].cards, [wanted], 'not more');
   assert.equal(room(a).phase, 'pick', 'the other one is still choosing');
-  for (let i = 0; i < 3; i++) b.say('card', { i: 0 });
+  b.say('card', { i: 0 });
   assert.equal(room(a).phase, 'fight');
-  assert.equal(a.last('spawn').max !== undefined, true);
 });
-test('whoever does not choose in time gets cards by chance', (t) => {
+test('whoever does not choose in time gets a card by chance', (t) => {
   const { players: [a, b], wait } = table(t, 2);
   for (const p of [a, b]) p.say('ready', { on: true });
   wait(MATCH.pickTime * 1000 + 100);
   assert.equal(room(a).phase, 'fight');
-  assert.ok(room(a).players.every((p) => p.cards.length === 3));
+  assert.ok(room(a).players.every((p) => p.cards.length === 1));
 });
-test('the winners get three more cards on top, and the match ends after 5 rounds with the cards gone', (t) => {
+test('the losers get one more card, the winners none, and the match ends after 5 rounds with the cards gone', (t) => {
   const g = match(t, 2, [['Combine', 'Combine', 'Combine'], ['Quickshot']]), { players: [a, b], wait } = g;
   let k = 0;
-  t.mock.method(Math, 'random', () => (k++ % 3 ? 0.01 : (id('Quickshot') + 0.5) / CARDS.length)); // always the same card, which leaves the damage alone
+  t.mock.method(Math, 'random', () => (k++ % 3 ? 0.01 : (id('Quickshot') + 0.5) / CARDS.length)); // a card which leaves health alone
   for (let r = 1; r <= MATCH.wins; r++) {
     g.go();
     g.hit(a, b);
@@ -104,10 +104,10 @@ test('the winners get three more cards on top, and the match ends after 5 rounds
     if (r === MATCH.wins) break;
     wait(MATCH.after * 1000);
     assert.equal(room(a).phase, 'pick');
-    assert.equal(b.last('offer').left, 0, 'nothing for the losers');
-    for (let i = 0; i < 3; i++) a.say('card', { i: 0 });
-    assert.equal(room(a).players[0].cards.length, 3 + 3 * r);
-    assert.equal(room(a).players[1].cards.length, 3);
+    assert.deepEqual([a.last('offer').left, b.last('offer').left], [0, 1]);
+    b.say('card', { i: 0 });
+    assert.deepEqual(room(a).players.map((p) => p.cards.length), [3, 3 + r]);
+    assert.equal(room(a).phase, 'fight');
   }
   assert.equal(room(a).phase, 'end');
   wait(7100);
@@ -247,9 +247,9 @@ test('a cut line keeps the seat and the cards', (t) => {
   const again = [];
   const back = game.join('x', (m) => again.push(m), 'me');
   assert.ok(again[0].kept);
-  assert.equal(again.findLast((m) => m.t === 'offer').left, 2);
-  back.receive({ t: 'card', i: 0 });
-  back.leave(true); mock.timers.tick(3100);
+  assert.equal(again.findLast((m) => m.t === 'offer'), undefined, 'the card was taken before');
+  assert.equal(again.findLast((m) => m.t === 'room').players[0].cards.length, 1);
+  back.leave(true); mock.timers.tick(10100);
   assert.equal(other.findLast((m) => m.t === 'room').phase, 'lobby');
 });
 test('nine players fit, the tenth does not, and nonsense is ignored', (t) => {

@@ -1,9 +1,10 @@
 import { MAPS, clear, spawnsOf } from './shared.js';
 import { MATCH, TEAMS, bite, offer, stats } from './cards.js';
+import { cleanName, roster } from './rules.js';
 
 // The rules of Overkill: teams, rounds, cards and what they do. Runs in the server.
 // A room goes lobby -> (pick -> fight) for every round -> end -> lobby. Cards last until the match is over or you leave it.
-const AWAY_MS = 3000, TICK = 100, END_MS = 7000;
+const AWAY_MS = 10000, TICK = 100, END_MS = 7000;
 const SHIELD_MS = 600, AGAIN_MS = 700;
 const FLIGHT_MS = 5000; // how long a shot may still land
 const REACH = 7; // metres, of what a shield sets off around you
@@ -269,26 +270,32 @@ export function createOverkill() {
   }
 
   // ---------- coming and going ----------
-  function join(code, deliver, key) {
+  // What join() would lead to, without going in
+  function peek(code, key) {
+    const room = rooms.get(code) ?? [], kept = !!key && room.some((o) => o.key === key), others = room.length - kept;
+    return { kept, others, friends: others, on: !!others && room.phase !== 'lobby', full: !kept && room.length >= SEATS };
+  }
+  function join(code, deliver, key, { name } = {}) {
     const room = rooms.get(code) ?? Object.assign([], { phase: 'lobby', size: 2, wins: TEAMS.map(() => 0), round: 0, zones: [], from: 0, until: 0 });
     const seat = key && room.find((o) => o.key === key);
     if (seat) {
       clearTimeout(seat.away);
       const missed = seat.missed.splice(0);
       seat.send = deliver;
-      for (const m of [{ t: 'hello', id: seat.id, kept: true }, { t: 'map', i: MATCH.map }, { t: 'players', n: room.length }, ...missed]) send(seat, m);
+      for (const m of [{ t: 'hello', id: seat.id, kept: true }, { t: 'map', i: MATCH.map }]) send(seat, m);
+      roster(room, seat); missed.forEach((m) => send(seat, m));
       tell(room);
       if (seat.offer) send(seat, { t: 'offer', left: seat.owed, cards: seat.offer, ms: Math.max(0, room.until - Date.now()) });
       return hold(code, room, seat);
     }
     if (room.length >= SEATS) return null;
     rooms.set(code, room);
-    const p = { send: deliver, key, missed: [], id: Array.from({ length: SEATS }, (_, i) => i).find((i) => !room.some((o) => o.id === i)), team: null, ready: false, shots: new Map(), dead: true };
+    const p = { send: deliver, key, name: cleanName(name), missed: [], id: Array.from({ length: SEATS }, (_, i) => i).find((i) => !room.some((o) => o.id === i)), team: null, ready: false, shots: new Map(), dead: true };
     reset(p);
     room.push(p);
     send(p, { t: 'hello', id: p.id });
     send(p, { t: 'map', i: MATCH.map });
-    all(room, { t: 'players', n: room.length });
+    roster(room);
     for (const o of room) if (o !== p && !o.dead) send(p, { t: 'spawn', id: o.id, at: -1, hp: o.hp, max: o.stats.hp });
     if (room.phase === 'lobby') spawn(room, p);
     tell(room);
@@ -318,6 +325,7 @@ export function createOverkill() {
             if (p.dead || !Array.isArray(m.s) || m.s.length !== 9 || !m.s.every(num)) return;
             p.state = m.s;
             return others(room, p, { t: 's', id: p.id, s: m.s, ...(num(m.c) && { c: m.c }) });
+          case 'name': if (cleanName(m.v)) { p.name = cleanName(m.v); roster(room); tell(room); } return;
           case 'fire': return shoot(room, p, m);
           case 'land': return land(room, p, m);
           case 'reload': if (!p.loadAt && p.mag < p.stats.ammo) p.loadAt = Date.now() + p.stats.reload * 1000; return;
@@ -367,9 +375,9 @@ export function createOverkill() {
       p.dead = true;
       if (!room.length) { clearTimeout(room.timer); clearInterval(room.tick); return rooms.delete(code); }
       all(room, { t: 'gone', id: p.id });
-      all(room, { t: 'players', n: room.length });
+      roster(room);
       still(room);
     }
   }
-  return { join };
+  return { join, peek };
 }

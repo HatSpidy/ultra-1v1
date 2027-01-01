@@ -5,9 +5,23 @@ import { HP, WEAPONS, LOADOUT, OPEN, validLoadout, PUNCH, WAVE, COIN, WIN_SCORE,
 // Every kind of room in OPEN puts strangers in a free-for-all on the big map, which people enter and leave while it runs
 export const PUBLIC = { seats: 5, win: 15, map: MAPS[4] ? 4 : 0 };
 const SEATS = 2;
-const AWAY_MS = 3000; // how long a seat is kept for someone who was cut off
+const AWAY_MS = 10000; // how long a seat is kept for someone who was cut off
 const RESPAWN_MS = 1500, REMATCH_MS = 4000;
 const STATE_LEN = 9; // x, y, z, yaw, pitch, height, dashing, sliding, weapon
+
+export const cleanName = (v) => (typeof v === 'string' ? [...v.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, '').replace(/[<>&]/g, '').replace(/ +/g, ' ').trim()].slice(0, 16).join('').trim() : '');
+// Tells who is here, everybody or only one. names: by id, no two alike. friends: how many others came with the same link
+const friendsIn = (room, key, tag) => room.filter((o) => (!room.public || (tag && o.tag === tag)) && !(key && o.key === key)).length;
+export function roster(room, only) {
+  const names = {}, used = new Set();
+  for (const { id, name = '' } of room) {
+    let unique = name || 'Guest';
+    for (let i = 2; used.has(unique.toLowerCase()); i++) unique = `${name || 'Guest'} ${i}`;
+    used.add(unique.toLowerCase());
+    names[id] = unique;
+  }
+  for (const p of only ? [only] : room) p.send({ t: 'players', n: room.length, names, friends: friendsIn(room.public ? room : room.filter((o) => o !== p), p.key, p.tag) });
+}
 
 // free: practice, where the map may be changed at any time
 export function createRooms({ free = false } = {}) {
@@ -164,33 +178,46 @@ export function createRooms({ free = false } = {}) {
   // Returns { receive(msg), leave(cutOff) }, or null when the room is full.
   // A code in OPEN is the fullest free-for-all of that kind with a seat left. room.public is its kind.
   let lobby = 0;
-  function join(code, deliver, key) {
+  // Which room a code leads to: [code, room or undefined]. tag: of the link, friends with the same one come together.
+  function find(code, key, tag) {
     const open = Object.hasOwn(OPEN, code) && code;
     if (open) {
       const all = [...rooms].filter(([, room]) => room.public === open).sort(([, a], [, b]) => b.length - a.length);
       const own = all.find(([, room]) => key && room.some((o) => o.key === key)), free = all.find((r) => r !== own && r[1].length < PUBLIC.seats);
+      const friends = all.find(([, room]) => (room === own?.[1] || room.length < PUBLIC.seats) && friendsIn(room, key, tag));
       // nobody stays alone while there is company elsewhere
-      code = (own && (own[1].length > 1 || !(free?.[1].length > 1)) ? own : free)?.[0] ?? `${open} ${++lobby}`;
+      return friends ?? (own && (own[1].length > 1 || !(free?.[1].length > 1)) ? own : free) ?? [null, undefined];
     }
+    return [code, rooms.get(code)];
+  }
+  // What join() would lead to, without going in
+  function peek(code, key, tag) {
+    const [, room = []] = find(code, key, tag), kept = !!key && room.some((o) => o.key === key);
+    return { kept, others: room.length - kept, friends: friendsIn(room, key, tag), on: room.some((o) => o.ready && o.key !== key), full: !kept && room.length >= (room.public ? PUBLIC.seats : SEATS) };
+  }
+  function join(code, deliver, key, { tag, name } = {}) {
+    const open = Object.hasOwn(OPEN, code) && code;
+    code = find(code, key, tag)[0] ?? `${open} ${++lobby}`;
     const room = rooms.get(code) ?? Object.assign([], { public: open, mapId: open ? PUBLIC.map : 0, coins: true, locked: false });
     const seat = key && room.find((o) => o.key === key);
     if (seat) {
       clearTimeout(seat.away);
       const missed = seat.missed.splice(0);
       seat.send = deliver;
-      for (const m of [{ t: 'hello', id: seat.id, kept: true }, { t: 'map', i: room.mapId }, { t: 'coins', on: room.coins }, { t: 'lock', on: room.locked }, { t: 'players', n: room.length }, ...missed]) send(seat, m);
+      for (const m of [{ t: 'hello', id: seat.id, kept: true }, { t: 'map', i: room.mapId }, { t: 'coins', on: room.coins }, { t: 'lock', on: room.locked }]) send(seat, m);
+      roster(room, seat); missed.forEach((m) => send(seat, m));
       return hold(code, room, seat);
     }
     if (room.length >= (open ? PUBLIC.seats : SEATS)) return null;
     rooms.set(code, room);
 
     const loadout = open ? [...OPEN[open].guns, LOADOUT[2]] : LOADOUT;
-    const p = { send: deliver, key, missed: [], loadout, wants: loadout, id: [0, 1, 2, 3, 4].find((i) => !room.some((o) => o.id === i)), hp: HP, score: 0, dead: false, state: null, next: {}, parryUntil: 0, coins: { n: COIN.max, at: 0 }, air: new Map() };
+    const p = { send: deliver, key, tag, name: cleanName(name), missed: [], loadout, wants: loadout, id: [0, 1, 2, 3, 4].find((i) => !room.some((o) => o.id === i)), hp: HP, score: 0, dead: false, state: null, next: {}, parryUntil: 0, coins: { n: COIN.max, at: 0 }, air: new Map() };
     room.push(p);
     send(p, { t: 'hello', id: p.id });
     send(p, { t: 'map', i: room.mapId });
     send(p, { t: 'coins', on: room.coins });
-    all(room, { t: 'players', n: room.length });
+    roster(room);
     for (const o of room) if (o !== p) send(p, { t: 'loadout', id: o.id, w: o.loadout });
     if (open) { score(room); spawn(room, p); } else newMatch(room);
     return hold(code, room, p);
@@ -214,6 +241,9 @@ export function createRooms({ free = false } = {}) {
             p.wants = [rifles?.includes(m.rifle) ? m.rifle : guns[0], guns[1], m.w[2]];
           } else p.wants = m.w;
           if (!p.state || !p.ready) arm(room, p); // right away as long as they are still in the menu
+        } else if (m?.t === 'name' && cleanName(m.v)) {
+          p.name = cleanName(m.v);
+          roster(room);
         } else if (m?.t === 'ready' && !p.ready) {
           p.ready = true;
           if (!free && !room.public && room.length === SEATS && room.every((o) => o.ready)) { lock(room, true); newMatch(room); }
@@ -239,9 +269,9 @@ export function createRooms({ free = false } = {}) {
       clearTimeout(p.timer);
       if (!room.length) { clearTimeout(room.timer); return rooms.delete(code); }
       all(room, { t: 'gone', id: p.id });
-      all(room, { t: 'players', n: room.length });
+      roster(room);
       if (room.public) score(room); else { lock(room, false); newMatch(room); }
     }
   }
-  return { join };
+  return { join, peek };
 }
