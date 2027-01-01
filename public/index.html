@@ -135,6 +135,7 @@
   }
   @media (prefers-reduced-motion: reduce) { #low.on { animation: none; opacity: .75; } }
 </style>
+<link rel="stylesheet" href="/ok.css">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -172,17 +173,20 @@
           <label><input type="radio" name="mode" value="room" checked>1v1 room</label>
           <label><input type="radio" name="mode" value="anyone">Play with anyone</label>
           <label><input type="radio" name="mode" value="snipe">Sniping</label>
+          <label><input type="radio" name="mode" value="overkill">Overkill</label>
           <label><input type="radio" name="mode" value="practice">Bot</label>
         </fieldset>
         <p class="about" data-for="room">You and a friend, with a grappling hook. Send them the link. First to 10 kills wins.</p>
         <p class="about" data-for="anyone" hidden>Everybody against everybody, up to 5 players, no hook. You join the fight at once. First to 15 kills wins.</p>
         <p class="about" data-for="snipe" hidden>Sniper rifles on the big map, up to 5 players, with slower movement. One shot kills. First to 15 wins.</p>
         <p class="about" data-for="practice" hidden>Practice alone against a bot. First to 10 kills wins.</p>
+        <p class="about" data-for="overkill" hidden>Teams of 1, 2 or 3 with only a pistol, and cards that stack. Win a round to get three more. First team to 5 rounds wins.</p>
+        <div id="okteams" data-for="overkill" hidden></div>
         <button id="play" autofocus>Play</button>
         <p id="status" aria-live="polite"></p>
         <p id="rescued" class="note" hidden>The game stopped suddenly last time, so Graphics is on Low now. You can change it below.</p>
-        <div data-for="room">
-          <label for="link">Room link: send it to your opponent</label>
+        <div data-for="room overkill">
+          <label for="link">Room link: send it to who you play with</label>
           <div class="row"><input id="link" readonly><button id="copy">Copy</button></div>
         </div>
         <div class="pair">
@@ -193,7 +197,7 @@
           <div><label for="quality">Graphics</label><select id="quality"><option value="auto" selected>Auto: smooth</option><option value="low">Low: fastest</option><option value="high">High</option></select></div>
         </div>
         <p id="mapnote" class="note" data-for="room"></p>
-        <div>
+        <div data-for="room anyone snipe practice">
           <div class="slots" role="group" aria-label="Your weapons">
             <div data-for="room practice"><label for="slot0">1 Gun</label><select id="slot0"></select></div>
             <div data-for="room practice"><label for="slot1">2 Gun</label><select id="slot1"></select></div>
@@ -226,20 +230,24 @@
           <dt>Space</dt><dd>Jump, or wall jump (3 per airtime). Hold to keep hopping</dd>
           <dt>Shift</dt><dd>Short dodge. You cannot be hit while dashing</dd>
           <dt>C</dt><dd>Slide on the ground, slam in the air. Keep holding it to slide along walls</dd>
-          <dt>Slam</dt><dd>Knocks back an opponent standing close by. Jump right after: the longer the drop, the higher you go</dd>
+          <dt data-for="room anyone snipe practice">Slam</dt><dd data-for="room anyone snipe practice">Knocks back an opponent standing close by. Jump right after: the longer the drop, the higher you go</dd>
           <dt>Slide, Space</dt><dd>Jump and keep your speed, also off a wall</dd>
           <dt>Shift, Space</dt><dd>Dash jump: far and fast, costs two bars</dd>
           <dt data-for="room practice">E, hold</dt><dd data-for="room practice">Grappling hook, on walls or your opponent. Let go to fly on, Space to leap off. A ring around the dot means it will reach</dd>
-          <dt>Left mouse</dt><dd>Shoot or slash. A stab from behind does double damage</dd>
+          <dt data-for="overkill" hidden>Left mouse</dt><dd data-for="overkill" hidden>Shoot. The shot has to fly there, so aim ahead of whoever runs</dd>
+          <dt data-for="overkill" hidden>Right mouse, F</dt><dd data-for="overkill" hidden>Shield: stops bullets for a moment, and sets off your shield cards</dd>
+          <dt data-for="overkill" hidden>R</dt><dd data-for="overkill" hidden>Reload</dd>
+          <dt data-for="overkill" hidden>1, 2, 3</dt><dd data-for="overkill" hidden>Choose a card. Or move the mouse and click</dd>
+          <dt data-for="room anyone snipe practice">Left mouse</dt><dd data-for="room anyone snipe practice">Shoot or slash. A stab from behind does double damage</dd>
           <dt data-for="snipe" hidden>Right mouse, hold</dt><dd data-for="snipe" hidden>Look through the scope. Shoot the moment it is up for a quickscope. From the hip the rifle is wild</dd>
           <dt data-for="room anyone practice">Right mouse</dt><dd data-for="room anyone practice">Revolver or Desert Eagle: toss your coin. Shoot it and the shot jumps to your opponent. It is back after 2.5 seconds</dd>
-          <dt>F</dt><dd>Punch. Just before a shot or slash hits you it parries: no damage, full health and stamina</dd>
-          <dt>1, 2, 3, wheel</dt><dd>Change weapon</dd>
-          <dt>Q</dt><dd>Last weapon</dd>
-          <dt>R</dt><dd>Inspect your weapon</dd>
+          <dt data-for="room anyone snipe practice">F</dt><dd data-for="room anyone snipe practice">Punch. Just before a shot or slash hits you it parries: no damage, full health and stamina</dd>
+          <dt data-for="room anyone snipe practice">1, 2, 3, wheel</dt><dd data-for="room anyone snipe practice">Change weapon</dd>
+          <dt data-for="room anyone snipe practice">Q</dt><dd data-for="room anyone snipe practice">Last weapon</dd>
+          <dt data-for="room anyone snipe practice">R</dt><dd data-for="room anyone snipe practice">Inspect your weapon</dd>
           <dt>Esc</dt><dd>Pause</dd>
         </dl>
-        <p class="tip">Close-range hits heal you.</p>
+        <p class="tip" data-for="room anyone snipe practice">Close-range hits heal you.</p>
       </section>
     </div>
   </div>

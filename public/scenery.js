@@ -113,6 +113,29 @@ export const SCENES = {
       0xb0822c: ['sand', 'sand'], 0x77736b: ['concrete', 'concrete'], 0xa8641e: ['crane', 'tread'], 0x595d63: ['steel', 'tread'],
     },
   },
+  'SUN CITADEL': {
+    wall: 11, accent: [0.1, 0.85, 0.75],
+    sky: { file: 'sky_ice', turn: 0.094, lift: 1.5, power: 0.4, tint: [1.02, 0.98, 0.9] },
+    sun: { at: [0.5, 0.72, 0.42], color: [1, 0.85, 0.62], power: 5.2 },
+    ambient: [[1.05, 1.1, 1.25], [0.95, 0.72, 0.48]], haze: [[0.5, 0.44, 0.36], 60, 620], exposure: 0.72,
+    surfaces: {
+      floor: S('snow_02', 7, [0.6, 0.385, 0.19], [0.78, 0.779, 0.79], { macro: 0.35 }),
+      wall: S('stone_wall_05', 5, [1.35, 1, 0.6], [0.321, 0.297, 0.268], { grime: 0.3 }),
+      block: S('stone_wall_05', 4, [1.6, 1.12, 0.62], [0.321, 0.297, 0.268], { grime: 0.3 }),
+      plaster: S('concrete_wall_004', 4, [1.75, 1.35, 0.92], [0.31, 0.301, 0.261], { grime: 0.5 }),
+      carved: S('marble_01', 4, [0.86, 0.64, 0.38], [0.594, 0.544, 0.477]),
+      paving: S('marble_01', 4, [0.56, 0.41, 0.25], [0.594, 0.544, 0.477], { macro: 0.4 }),
+      wood: plain([0.2, 0.095, 0.04], 0.75, 0, { grime: 0.6 }),
+      // the banners of the three bases, in the colours of their teams
+      cloth: plain([0.62, 0.06, 0.035], 0.9, 0, { grime: 0.3 }), blue: plain([0.03, 0.2, 0.62], 0.9, 0, { grime: 0.3 }), green: plain([0.04, 0.42, 0.1], 0.9, 0, { grime: 0.3 }),
+      tile: plain([0.03, 0.3, 0.3], 0.25, 0, { grime: 0.3 }),
+      gold: plain([0.75, 0.48, 0.16], 0.33, 1), dark, lamp: LAMP,
+    },
+    skin: {
+      0xc8a468: ['floor', 'floor'], 0xa88a5c: ['wall', 'carved'], 0xb9935a: ['block', 'paving'], 0xd8c09a: ['plaster', 'paving'],
+      0x8a6a42: ['wall', 'carved'], 0x2a8a84: ['block', 'tile'], 0x7a4a2a: ['wood', 'wood'],
+    },
+  },
 };
 
 const mul = (c, k) => c.map((v) => v * k);
@@ -557,6 +580,97 @@ export function buildScenery(map) {
       const a = Math.PI * (0.55 + 0.9 * rnd()), d = 200 + rnd() * 60, size = 0.7 + rnd() * 0.7;
       put('lamp', Math.cos(a) * d, 1 + rnd() ** 3 * 14, Math.sin(a) * d, size, size, size, { emit: mul(rnd() < 0.7 ? [1, 0.55, 0.22] : [0.8, 0.9, 1], 3), power: 0 });
     }
+  }
+
+  if (map.name === 'SUN CITADEL') {
+    const fire = [9, 4.2, 1.3], line = mul(glow, 2.2), W = map.half * 2;
+    // a pointed recess, and a banner
+    const niche = (f, a, y, w, h) => { hang(f, 'carved', a, y, w + 0.5, h + 0.3, 0.07); hang(f, y < 2 ? 'wood' : 'dark', a, y, w, h, 0.08); };
+    const banner = (f, a, y, h, m = 'tile') => { hang(f, 'wood', a, y + h, 1.5, 0.1, 0.14); hang(f, m, a, y, 1.2, h, 0.06); hang(f, 'gold', a, y + 0.25, 1.2, 0.09, 0.075); hang(f, 'gold', a, y + h * 0.55, 0.4, 0.4, 0.075); };
+    for (const f of walls) {
+      hang(f, 'carved', 0, 0, W, 0.9, 0.16, { res: 2 }); hang(f, 'carved', 0, 7.6, W, 0.4, 0.2); hang(f, 'tile', 0, 7.1, W, 0.45, 0.08); hang(f, 'carved', 0, low - 0.3, W, 0.35, 0.22);
+      for (let a = -49.5; a <= 49.5; a += 9) {
+        hang(f, 'block', a, 0.9, 1.3, low - 1.2, 0.26);
+        if (a < 49) { niche(f, a + 4.5, 2.2, 2.2, 3.4); if (Math.round(a / 9 + 6) % 2) lamp(f, a + 4.5, 6.1, 0.5, 0.5, fire, 12, { house: 'wood', out: 0.3 }); }
+      }
+      for (let a = -52.5; a <= 52.5; a += 3) hang(f, 'wall', a, low + 0.05, 1.7, 1.1, 0.1, { from: -0.9 }); // battlements
+    }
+    for (const b of solids) {
+      const faces = facesOf(b), y = b.min[1], top = b.max[1], long = Math.max(b.w, b.d), slim = Math.min(b.w, b.d);
+      if (b.color === 0x7a4a2a) { // wood: crates, and the planks of the bridges
+        if (b.high) {
+          ring(b, 'wood', y - 0.12, 0.12, 0, 0.35);
+          for (let t = -b.w / 2 + 0.5; t < b.w / 2; t += 0.75) put('wood', b.x + t, top, b.z, 0.62, 0.02, b.d + 0.16);
+          for (const f of faces) if (f.w > 4) { hang(f, 'gold', 0, y + 0.3, f.w, 0.08, 0.03); for (let a = -f.w / 2 + 1.5; a < f.w / 2; a += 3) hang(f, 'tile', a, y - 0.5, 0.8, 0.9, 0.05); }
+        } else {
+          ring(b, 'wood', y, 0.16, 0.05, 0.1); ring(b, 'wood', top - 0.16, 0.175, 0.05, 0.16); corners(b, 'wood', 0.2, 0.05);
+          for (const f of faces) { hang(f, 'dark', 0, y + 0.3, f.w - 0.6, b.h - 0.6, 0.015); for (let a = -f.w / 2 + 0.6; a < f.w / 2 - 0.3; a += 0.5) hang(f, 'wood', a, y + 0.25, 0.4, b.h - 0.5, 0.035); }
+        }
+      } else if (b.color === 0x2a8a84) { // blocks with glazed tiles
+        ring(b, 'carved', y, 0.25, 0.08, 0.1); ring(b, 'carved', top - 0.18, 0.2, 0.07, 0.3);
+        for (const f of faces) { hang(f, 'tile', 0, y + 0.5, f.w - 0.8, b.h - 1, 0.03); hang(f, 'gold', 0, y + b.h / 2 - 0.25, 0.5, 0.5, 0.05); }
+      } else if (b.h === 12 && b.w < 3) { // obelisks
+        ring(b, 'carved', 0, 0.7, 0.3, 0.1); ring(b, 'gold', top - 1.2, 1.22, 0.04, 0.2); ring(b, 'tile', 8, 0.3, 0.04, 0.1);
+        for (const f of faces) { hang(f, 'lamp', 0, 1.4, 0.14, 6, 0.03, { emit: line, power: 1.5 }); for (const v of [2, 3.6, 5.2]) hang(f, 'gold', 0, v, 0.7, 0.14, 0.05); }
+      } else if (b.w === 2.2) { // pillars
+        ring(b, 'carved', 0, 0.6, 0.18, 0.1); ring(b, 'carved', 0.6, 0.25, 0.08, 0.1); ring(b, 'tile', 6.7, 0.35, 0.05, 0.1); ring(b, 'carved', 7.3, 0.7, 0.22, 0.1);
+      } else if (b.high && b.h === 1) { // the roof of the hall
+        ring(b, 'carved', y - 0.05, 1.07, 0.1, 0.4); ring(b, 'gold', y + 0.45, 0.12, 0.13, 0);
+        for (let t = -b.w / 2 + 1; t < b.w / 2; t += 2) put('wood', b.x + t, y - 0.25, b.z, 0.3, 0.25, b.d - 1);
+        for (const e of [-3.5, 3.5]) { bar('dark', 1, b.x + e, y - 1, b.z + 4.5, 0.03, 1.6); put('wood', b.x + e, y - 2.1, b.z + 4.5, 0.6, 0.12, 0.6); put('lamp', b.x + e, y - 2.05, b.z + 4.5, 0.4, 0.4, 0.4, { emit: fire, power: 12 }); }
+      } else if (slim < 2.1) { // walls
+        ring(b, 'carved', 0, 0.5, 0.12, 0.1); ring(b, 'carved', top - 0.28, 0.3, 0.1, 0.3);
+        const team = Math.abs(b.x) < 16 && Math.abs(b.z) > 36 ? (b.z > 0 ? 'cloth' : 'blue') : b.x > 36 && Math.abs(b.z) < 16 ? 'green' : 'tile';
+        for (const f of faces) {
+          if (f.w < 3) continue;
+          if (b.h > 4.5) { hang(f, 'tile', 0, b.h - 0.85, f.w, 0.3, 0.03); }
+          for (let n = Math.max(1, Math.floor(f.w / 4.5)), i = 0; i < n; i++) {
+            const a = ((i + 0.5) / n - 0.5) * f.w;
+            if (b.h > 4.5 && i % 2 === 0 && f.w > 8) banner(f, a, 1.5, 2.6, team); else niche(f, a, 1.1, 1.3, b.h - 2.6);
+          }
+          if (f.w > 12) for (const a of [-0.17, 0.17]) lamp(f, a * f.w, 3.1, 0.45, 0.45, fire, 11, { house: 'wood', out: 0.28 });
+        }
+      } else { // houses, the temple, steps
+        ring(b, 'carved', y, y ? 0.2 : 0.4, 0.1, 0.1); ring(b, 'carved', top - 0.28, 0.3, 0.08, 0.45);
+        if (b.h >= 5) ring(b, 'tile', top - 0.8, 0.35, 0.04, 0.1);
+        if (b.h >= 5) corners(b, 'block', 0.9, 0.06, y, top - 0.3);
+        for (const f of faces) {
+          const n = Math.max(1, Math.floor(f.w / 3.4)), gate = b.h === 6 && b.w === 8;
+          for (let i = 0; i < n; i++) {
+            const a = ((i + 0.5) / n - 0.5) * f.w;
+            if (b.h >= 5) { niche(f, a, y + b.h * 0.48, 0.9, 1.5); if (b.h > 10) { niche(f, a, 9, 0.9, 1.4); banner(f, a, 2, 3.2, 'tile'); } }
+            else if (b.h > 2) hang(f, 'carved', a, y + 0.7, f.w / n - 0.7, b.h - 1.3, 0.04);
+          }
+          if (gate) for (const a of [-2.6, 2.6]) { hang(f, 'carved', a, y, 0.9, b.h - 0.3, 0.16); hang(f, 'lamp', a, y + 0.6, 0.12, 4.2, 0.18, { from: 0.16, emit: line, power: 2 }); }
+          else if (b.h === 6 && long > 9) { lamp(f, 0, 2.3, 0.45, 0.45, fire, 11, { house: 'wood', out: 0.28 }); for (const a of [-3, 3]) { hang(f, 'wood', a, 0, 1.5, 2.3, 0.06); hang(f, 'tile', a, 2.35, 2.2, 0.12, 0.9); } }
+        }
+      }
+    }
+    put('gold', 0, 9, 0, 2.4, 0.4, 2.4); put('lamp', 0, 9.4, 0, 1, 0.5, 1, { emit: line, power: 20 });
+    // the paved ways, and the colour at every base's gate
+    ring({ min: [-9.6, 0, -9.6], max: [9.6, 0, 9.6] }, 'paving', 0, 0.02, 0, 1.4, { res: 1 }); ring({ min: [-9.7, 0, -9.7], max: [9.7, 0, 9.7] }, 'tile', 0, 0.025, 0, 0.2, { res: 1 });
+    for (const s of [-1, 1]) {
+      for (const e of [-11, 11]) { put('paving', e, 0, s * 37.5, 5.2, 0.015, 5, { res: 1 }); put('paving', s * 37.5, 0, e, 5, 0.015, 5.2, { res: 1 }); put('tile', e, 0, s * 35, 5.2, 0.02, 0.25); put('tile', s * 35, 0, e, 0.25, 0.02, 5.2); }
+      put('paving', 0, 0, s * 47, 9, 0.015, 7, { res: 1 }); put('paving', s * 47, 0, 0, 7, 0.015, 9, { res: 1 });
+    }
+    // drifts of sand in front of the outer walls: low steps, nothing to walk into
+    for (let i = 0; i < 44; i++) {
+      const e = Math.floor(rnd() * 4), t = (rnd() - 0.5) * 100, off = 52.9 + rnd() * 0.5, l = 2 + rnd() * 5;
+      put('floor', e < 2 ? t : (e - 2.5) * 2 * off, 0, e < 2 ? (e - 0.5) * 2 * off : t, e < 2 ? l : 1.6, 0.05 + rnd() * 0.1, e < 2 ? 1.6 : l, { res: 1 });
+    }
+    // behind the walls: dunes, a town, towers and two pyramids
+    const far = { res: 0.15 };
+    put('floor', 0, -2.5, 0, 800, 0.1, 800, { res: 0.01, only: [3] });
+    for (let i = 0; i < 46; i++) {
+      const a = (i / 46) * 2 * Math.PI, d = 74 + rnd() * 34, h = 8 + rnd() * 11, x = Math.cos(a) * d, z = Math.sin(a) * d, w = 8 + rnd() * 8, e = 8 + rnd() * 8;
+      put(rnd() < 0.5 ? 'plaster' : 'block', x, -2, z, w, h + 2, e, far); put('carved', x, h, z, w + 0.6, 0.5, e + 0.6, far);
+      if (rnd() < 0.5) put('plaster', x + w * 0.15, h, z, w * 0.5, 3 + rnd() * 3, e * 0.5, far);
+    }
+    for (const [x, z, h] of [[-66, 62, 34], [66, -60, 34], [70, 58, 28], [-70, -56, 28]]) {
+      put('block', x, 0, z, 6, h, 6, far); put('carved', x, h, z, 7.4, 0.8, 7.4, far); put('plaster', x, h + 0.8, z, 4, 4, 4, far); put('tile', x, h + 4.8, z, 4.6, 0.7, 4.6, far); put('gold', x, h + 5.5, z, 1.4, 1.6, 1.4, far);
+      for (const k of [0.35, 0.7]) put('tile', x, h * k, z, 6.3, 0.7, 6.3, far);
+    }
+    for (const [x, z, n] of [[-175, -120, 16], [165, 150, 12]]) for (let i = 0; i < n; i++) put('block', x, -2 + i * 5, z, (n - i) * 7, 5, (n - i) * 7, { res: 0.05 });
   }
   return parts;
 }

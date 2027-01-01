@@ -273,6 +273,33 @@ const RECIPES = {
   }],
   die: [1.4, 1, (b) => { thump(b, { gain: 0.9, from: 150, to: 44, bend: 0.2, fall: 0.25, drive: 2 }); hiss(b, { gain: 2.6, fall: 0.25, lo: [50, 30], hi: [1800, 120], sweep: 0.8 }); ring(b, { gain: 0.14, base: 210, parts: [1, 1.06, 2.1], fall: 0.5 }); }],
   win: [2, 1, (b) => { [0, 0.16, 0.32, 0.5].forEach((at, i) => { thump(b, { at, gain: 0.8, from: 150, to: 45, fall: 0.1, drive: 2 }); ring(b, { at, gain: 0.5, base: [294, 440, 587, 880][i], parts: [1, 1.004, 2, 3.01, 4.02], fall: i === 3 ? 0.55 : 0.2 }); }); }],
+  // ---------- Overkill ----------
+  boom: [1.3, 3, (b) => {
+    hiss(b, { gain: 2, fall: 0.008 });
+    thump(b, { gain: 1.1, from: 170, to: 46, bend: 0.04, fall: 0.15, drive: 3 });
+    hiss(b, { gain: 5, fall: 0.12, hi: [1900, 240], lo: [70, 45], sweep: 0.4 });
+    squash(b, 1.6);
+    for (let i = 0; i < 9; i++) hiss(b, { at: 0.1 + random() ** 1.4 * 0.7, gain: 0.25 * random(), fall: 0.01, lo: [500, 500], hi: [4200, 2000] });
+    echo(b, [[0.09, 0.16, 0.12], [0.19, 0.1, 0.08]]);
+  }],
+  shieldUp: [0.55, 2, (b) => { thump(b, { gain: 0.5, from: 90, to: 240, bend: 0.06, fall: 0.11 }); ring(b, { gain: 0.35, base: 620, parts: [1, 1.5, 2.01, 3.02], fall: 0.14, rise: 0.02 }); whoosh(b, { gain: 0.6, long: 0.3, from: 500, peak: 2600 }); }],
+  shieldHit: [0.6, 3, (b) => { hiss(b, { gain: 1, fall: 0.006, lo: [900, 900] }); thump(b, { gain: 0.7, from: 420, to: 130, bend: 0.02, fall: 0.05, drive: 2 }); ring(b, { gain: 0.6, base: 930, parts: [1, 1.01, 1.98, 3.4], fall: 0.15, bend: -0.25 }); }],
+  blast: [0.9, 2, (b) => { thump(b, { gain: 1, from: 240, to: 40, bend: 0.08, fall: 0.16, drive: 2.5 }); hiss(b, { gain: 3, rise: 0.01, fall: 0.13, lo: [90, 50], hi: [3200, 260], sweep: 0.4 }); ring(b, { gain: 0.12, base: 310, parts: [1, 1.5, 2.2], fall: 0.2, bend: -0.5 }); }],
+  frost: [0.9, 2, (b) => { // a sheet of ice that cracks as it spreads
+    hiss(b, { gain: 0.7, rise: 0.03, fall: 0.2, lo: [2400, 1500], hi: [12000, 5000] });
+    thump(b, { gain: 0.5, from: 160, to: 70, fall: 0.07 });
+    for (let i = 0; i < 16; i++) { const at = random() ** 1.5 * 0.5; hiss(b, { at, gain: 0.9 * random(), fall: 0.004, lo: [1800, 1800], hi: [9000, 6000] }); ring(b, { at, gain: 0.16 * random(), base: 2400 + random() * 2600, parts: [1, 1.7], fall: 0.05 }); }
+  }],
+  inferno: [1.1, 2, (b) => { hiss(b, { gain: 3.4, rise: 0.05, fall: 0.24, lo: [110, 80], hi: [900, 3200], sweep: 0.3 }); thump(b, { gain: 0.6, from: 110, to: 50, bend: 0.1, fall: 0.18, drive: 2 }); for (let i = 0; i < 26; i++) hiss(b, { at: 0.05 + random() * 0.8, gain: 0.5 * random(), fall: 0.006, lo: [900, 900], hi: [6000, 3000] }); }],
+  lock: [0.7, 2, (b) => { for (let i = 0; i < 6; i++) clack(b, i * 0.032 + random() * 0.01, 0.35, 1500 + random() * 900, 0.02); clack(b, 0.24, 1, 760, 0.05); thump(b, { at: 0.24, gain: 0.7, from: 180, to: 60, fall: 0.07, drive: 2 }); }],
+  heal: [1.1, 1, (b) => { [523, 659, 784].forEach((f, i) => ring(b, { at: i * 0.07, gain: 0.35, base: f, parts: [1, 1.003, 2, 3], fall: 0.26, rise: 0.03 })); hiss(b, { gain: 0.14, rise: 0.1, fall: 0.25, lo: [3000, 3000], hi: [9000, 7000] }); }],
+  teleport: [0.6, 2, (b) => { whoosh(b, { gain: 0.9, long: 0.3, from: 3400, peak: 600, q: 2.5 }); ring(b, { gain: 0.3, base: 420, parts: [1, 1.49, 2.27], fall: 0.14, bend: 1.6 }); thump(b, { at: 0.16, gain: 0.8, from: 260, to: 55, bend: 0.03, fall: 0.07, drive: 2 }); }],
+  saw: [0.8, 3, (b) => { // overlaps itself into one long whirr
+    ring(b, { gain: 0.25, base: 690, parts: [1, 1.02, 2.03, 3.05, 4.1], fall: 0.4, rise: 0.12 });
+    hiss(b, { gain: 1, rise: 0.14, hold: 0.3, fall: 0.12, lo: [1900, 1900], hi: [6500, 6500], q: 2 });
+    for (let i = 0; i < b.length; i++) b[i] *= 0.65 + 0.35 * sin(i / RATE * TAU * 72);
+  }],
+  bulletBounce: [0.3, 3, (b) => { hiss(b, { gain: 0.8, fall: 0.005, lo: [1200, 1200] }); ring(b, { gain: 0.6, base: 1900, parts: [1, 1.52, 2.4], fall: 0.06, bend: 0.7 }); }],
   rank: [0.4, 1, (b) => { ring(b, { gain: 0.6, base: 880, parts: [1, 1.5, 3], fall: 0.1 }); hiss(b, { gain: 0.4, fall: 0.006, lo: [1500, 1500] }); }],
 };
 // how loud each one peaks (the rest of the game is mixed against a gunshot at 1), and how much room it gets
@@ -280,9 +307,10 @@ const LEVEL = {
   shot0: 0.86, shot1: 1, rack: 0.34, rackBack: 0.3, rackForward: 0.34, cock: 0.18, shot3: 0.62, shot4: 0.95, shot5: 1.05, shot7: 1.15, shot10: 1, boltUp: 0.2, boltBack: 0.3, boltForward: 0.32, boltDown: 0.26, scope: 0.12, slideBack: 0.24, slideForward: 0.28, magOut: 0.2, magIn: 0.3, breakOpen: 0.34, shellsIn: 0.26, snapShut: 0.38, empty: 0.2, swap: 0.2, casing: 0.13, shell: 0.15, impact: 0.5, slash: 0.34, spin: 0.14, flick: 0.17, whirl: 0.1, clap: 0.19, twirl: 0.2, catch: 0.16,
   hook: 0.34, unhook: 0.14, stab: 0.72, hit: 0.62, head: 0.7, hurt: 0.7, punch: 0.4, punchHit: 0.85, parry: 0.9, coin: 0.2, ricochet: 0.36, dash: 0.42, slide: 0.36,
   jump: 0.28, wallJump: 0.36, land: 0.42, step: 0.2, slamStart: 0.36, slamLand: 0.95, wave: 0.7, kill: 0.8, die: 0.8, win: 0.6, rank: 0.2,
+  boom: 0.95, shieldUp: 0.4, shieldHit: 0.55, blast: 0.75, frost: 0.5, inferno: 0.65, lock: 0.6, heal: 0.36, teleport: 0.5, saw: 0.3, bulletBounce: 0.26,
 };
-const ROOM = { shot0: 0.34, shot1: 0.4, shot3: 0.3, shot4: 0.38, shot5: 0.42, shot7: 0.5, shot10: 0.45, slamLand: 0.35, wave: 0.3, parry: 0.4, ricochet: 0.4, kill: 0.3, impact: 0.3, coin: 0.25, win: 0.4, die: 0.4, casing: 0.3 };
-const REACH = { shot0: 16, shot1: 16, shot3: 15, shot4: 17, shot5: 17, shot7: 24, shot10: 21, wave: 12, slamLand: 12, ricochet: 10 }; // metres that cost half the loudness, 6 for the rest
+const ROOM = { shot0: 0.34, shot1: 0.4, shot3: 0.3, shot4: 0.38, shot5: 0.42, shot7: 0.5, shot10: 0.45, slamLand: 0.35, wave: 0.3, parry: 0.4, ricochet: 0.4, kill: 0.3, impact: 0.3, coin: 0.25, win: 0.4, die: 0.4, casing: 0.3, boom: 0.4, blast: 0.3, teleport: 0.3 };
+const REACH = { shot0: 16, shot1: 16, shot3: 15, shot4: 17, shot5: 17, shot7: 24, shot10: 21, wave: 12, slamLand: 12, ricochet: 10, boom: 14, blast: 11, inferno: 10 }; // metres that cost half the loudness, 6 for the rest
 
 const bank = {};
 function bake(name) {

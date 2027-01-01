@@ -44,7 +44,7 @@ export const COIN = { max: 1, refill: 2.5, speed: 8, up: 9, gravity: 25, size: 0
 // ---------- arena ----------
 // layout rows: x, bottom y, z (centre), full width, height, depth, colour index.
 // Each row is also placed at -x/-z, so neither player has the better half.
-// half: from the middle to the outer walls. open: for "Play with anyone", not in the menu.
+// half: from the middle to the outer walls. open: for the modes with more than two players, not in the menu.
 function arena(name, theme, gravity, colors, layout, { half = 32, ...rest } = {}) {
   const boxes = [];
   const box = (x, y, z, w, h, d, c) =>
@@ -111,6 +111,34 @@ export const MAPS = [
       half: 46, open: true,
       spawns: [[0, 42], [0, -42], [42, 0], [-42, 0], [41, 41], [-41, -41], [41, -41], [-41, 41]].map(([x, z]) => ({ x, y: 0, z, yaw: Math.atan2(x, z) })),
     }),
+  // desert ruins for up to three teams: a temple in the middle, a walled court for every base
+  arena('SUN CITADEL', { sky: 0x8fb6d8, light: 0xfff0d0, glow: 0x20d0c0 }, 45,
+    [0xc8a468, 0xa88a5c, 0xb9935a, 0xd8c09a, 0x8a6a42, 0x2a8a84, 0x7a4a2a], [
+      // the temple: two steps and a tower, with four obelisks
+      [0, 0, 0, 16, 3, 16, 2], [0, 3, 0, 8, 6, 8, 3],
+      [15, 0, 13, 2.4, 12, 2.4, 2], [-13, 0, 15, 2.4, 12, 2.4, 2],
+      // the courts: a screen in front of the gate, walls at the sides, a step to get on them
+      [0, 0, 37, 16, 5, 2, 4], [15, 0, 45, 2, 6, 18, 4], [-15, 0, 45, 2, 6, 18, 4], [12.4, 0, 51, 3.2, 3, 5, 3],
+      [37, 0, 0, 2, 5, 16, 4], [45, 0, 15, 18, 6, 2, 4], [45, 0, -15, 18, 6, 2, 4], [51, 0, 12.4, 5, 3, 3.2, 3],
+      // low walls around the temple, staggered
+      [9, 0, 26, 12, 4, 2, 4], [-11, 0, 22, 10, 3, 2.4, 2], [26, 0, -9, 2, 4, 12, 4], [22, 0, 10, 2.4, 3, 9, 2],
+      // a house with a flat roof, a tower behind it and a bridge to the court wall
+      [34, 0, 33, 12, 6, 10, 3], [34, 6, 35, 5, 3, 6, 2], [25, 0, 35, 6, 3, 6, 2], [47, 0, 46, 5, 12, 5, 2], [22, 5.2, 45, 12, 0.8, 3, 6], [29, 0, 46, 2, 5.2, 4, 4], [46, 0, 26, 4, 3, 7, 2], [38, 0, 48, 5, 3, 3, 5],
+      // a hall of pillars with half a roof
+      [-26, 0, 30, 2.2, 8, 2.2, 3], [-36, 0, 30, 2.2, 8, 2.2, 3], [-26, 0, 42, 2.2, 8, 2.2, 3], [-36, 0, 42, 2.2, 8, 2.2, 3], [-31, 8, 36, 14, 1, 15, 2],
+      [-31, 0, 36, 5, 3, 5, 5], [-46, 0, 36, 4, 6, 12, 2], [-46, 0, 48, 6, 3, 5, 3], [-22, 0, 50, 8, 3, 3, 2], [-45, 0, 22, 8, 3, 3, 4], [-41, 5.2, 36, 6, 0.8, 3, 6],
+      // broken walls between them
+      [-20, 0, 34.5, 8, 5, 1.6, 4], [-32, 0, 19, 1.6, 5, 9, 4], [-36, 0, 36, 1.2, 5, 9.8, 4], [20.5, 0, 0, 1.6, 5, 7, 4], [-26.6, 0, 25.4, 1.6, 5, 6, 4], [18, 0, 31, 6, 5, 1.6, 4], [0, 0, 14.5, 9, 5, 1.6, 4], [41, 0, 40.5, 1.6, 5, 5, 4], [-20, 0, 42.5, 1.6, 5, 9, 4],
+      // market stalls and blocks for cover
+      [23, 0, 23.5, 5, 4, 5, 2], [-20, 0, 29, 3, 1.3, 2, 5], [-21, 0, 13, 3, 1.3, 2, 6], [33, 0, 20, 3, 1.3, 3, 6], [3, 0, 31.5, 2.4, 2.4, 2.4, 6], [31.5, 0, -3, 2.4, 2.4, 2.4, 6],
+    ], {
+      half: 54, open: true,
+      // team by team: south, north, east
+      spawns: [[0, 1], [0, -1], [1, 0]].flatMap(([a, b]) => [[0, 48.5], [2.2, 45], [-2.2, 45]].map(([u, v]) => {
+        const x = a * v + b * u, z = b * v - a * u;
+        return { x, y: 0, z, yaw: Math.atan2(x, z) };
+      })),
+    }),
 ];
 export let BOXES = MAPS[0].boxes;
 // Browser and tests only: the server holds many rooms, each with its own map.
@@ -145,10 +173,13 @@ export const M = {
 const CALM = { WALK: 11, DASH_SPEED: 30, DASH_JUMP_SPEED: 20, SLIDE_SPEED: 17, WALL_JUMPS: 1 };
 const FULL = Object.fromEntries(Object.keys(CALM).map((key) => [key, M[key]]));
 export const setMoves = (sniping) => Object.assign(M, sniping ? CALM : FULL);
+// every speed times k, for cards that slow or hurry you
+const SPEEDS = ['WALK', 'DASH_SPEED', 'DASH_JUMP_SPEED', 'SLIDE_SPEED'];
+export const setPace = (k) => SPEEDS.forEach((key) => { M[key] = FULL[key] * k; });
 
 export const newPlayer = (s) => ({
   x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0, h: M.TALL,
-  ground: false, coyote: 0, buffer: 0, wallJumps: 0, stamina: M.STAMINA,
+  ground: false, coyote: 0, buffer: 0, wallJumps: 0, airJumps: 0, stamina: M.STAMINA,
   dash: 0, dirX: 0, dirZ: 0, sliding: false, slideSpeed: 0,
   slam: false, slamFrom: 0, slamT: 0, slamBoost: 0, slamKeep: 0, slamStore: 0,
   dashBuffer: 0, wallT: 0, wallX: 0, wallZ: 0, wallLock: 0, // the last wall touched, and time since
@@ -159,6 +190,7 @@ const overlaps = (x, y, z, h, b) =>
   x + M.HALF > b.min[0] && x - M.HALF < b.max[0] &&
   y + h > b.min[1] && y < b.max[1] &&
   z + M.HALF > b.min[2] && z - M.HALF < b.max[2];
+export const free = (x, y, z, h) => !blocked(x, y, z, h); // is there room to stand?
 const blocked = (x, y, z, h) => BOXES.some((b) => overlaps(x, y, z, h, b));
 
 const EPS = 1e-4;
@@ -217,7 +249,7 @@ function unhook(p, events) {
   events.push('unhook');
 }
 
-// input: { f, r, yaw, jump, dash, slide, slideHeld, slow, hook, hookHeld }. slow: share of the walking speed, while aiming. hook: the point a thrown hook lands on, only on the press. jump/dash/slide are true only on the press.
+// input: { f, r, yaw, jump, dash, slide, slideHeld, slow, hook, hookHeld }. slow: share of the walking speed, while aiming. jumps: extra ones in the air. hook: the point a thrown hook lands on, only on the press. jump/dash/slide are true only on the press.
 // Returns the names of things that happened, for sound and camera effects.
 export function step(p, input, dt) {
   const events = [];
@@ -255,7 +287,7 @@ export function step(p, input, dt) {
   p.slamT -= dt;
   p.wallT -= dt;
   p.wallLock -= dt;
-  if (p.ground) p.wallJumps = 0;
+  if (p.ground) p.wallJumps = p.airJumps = 0;
 
   if (p.dashBuffer > 0 && p.stamina >= 1) {
     p.stamina -= 1;
@@ -346,6 +378,11 @@ export function step(p, input, dt) {
       p.sliding = false;
       p.buffer = 0;
       events.push('wallJump');
+    } else if (input.jump && p.airJumps < (input.jumps ?? 0)) { // jumps: how many more a card gives in the air
+      p.airJumps++;
+      p.vy = M.JUMP;
+      p.dash = p.buffer = 0;
+      events.push('jump');
     }
   }
 

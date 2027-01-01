@@ -2,6 +2,7 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BOXES, COIN, M, MAPS, PUNCH, SPAWNS, WEAPONS, clear, coinAt, coinLife, newPlayer, onFloor, refill, ricochet, rearm, setMap, shootRay, shove, slash, spawnsOf, step, takeCoin,
+  setPace, free,
 } from '../public/shared.js';
 
 const DT = 1 / 120;
@@ -197,8 +198,23 @@ test('the open arena: eight spawns apart, out of sight of each other and facing 
   });
 });
 
-test('the open arena: every ledge can be reached from the floor with jumps and wall jumps', () => {
-  setMap(4);
+test('the team arena: three walled bases with three free places each', () => {
+  const spawns = spawnsOf(5), eye = (s) => [s.x, s.y + 1.6, s.z], team = (i) => Math.floor(i / 3);
+  setMap(5);
+  assert.equal(spawns.length, 9);
+  spawns.forEach((a, i) => {
+    assert.ok(-Math.sin(a.yaw) * a.x - Math.cos(a.yaw) * a.z < 0);
+    for (const [j, b] of spawns.entries()) {
+      if (j <= i) continue;
+      const d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (team(i) === team(j)) assert.ok(d >= 3 && d <= 5, `${d}`);
+      else { assert.ok(d > 45); assert.ok(!clear(eye(a), eye(b)), `${eye(a)} sees ${eye(b)}`); }
+    }
+  });
+});
+
+for (const open of [4, 5]) test(`${MAPS[open].name}: every ledge can be reached from the floor with jumps and wall jumps`, () => {
+  setMap(open);
   const near = (b, x, z) => [Math.max(b.min[0] + 0.6, Math.min(b.max[0] - 0.6, x)), Math.max(b.min[2] + 0.6, Math.min(b.max[2] - 0.6, z))];
   // runs at a ledge, jumps, and jumps off every wall on the way
   function climbs(from, to) {
@@ -214,7 +230,7 @@ test('the open arena: every ledge can be reached from the floor with jumps and w
   // places to start from: the floor, then also every ledge that was reached
   const starts = [];
   const add = (x0, x1, z0, z1, y) => { for (let x = x0 + 1; x < x1; x += 2) for (let z = z0 + 1; z < z1; z += 2) if (!boxAt({ x, y, z, h: 1.8 })) starts.push({ x, y, z }); };
-  add(-46, 46, -46, 46, 0.01);
+  add(-MAPS[open].half, MAPS[open].half, -MAPS[open].half, MAPS[open].half, 0.01);
   const covered = (b) => BOXES.some((o) => Math.abs(o.min[1] - b.max[1]) < 0.01 && [0, 2].every((k) => o.min[k] <= b.min[k] + 0.01 && o.max[k] >= b.max[k] - 0.01));
   let todo = BOXES.filter((b) => b.min[1] >= 0 && b.max[1] < 50 && !covered(b));
   for (let before = Infinity; todo.length && todo.length < before;) {
@@ -618,4 +634,25 @@ test('holding fire is equally fast at any frame rate', () => {
     }
     assert.ok(shots >= 99 && shots <= 101, `${fps} fps: ${shots}`);
   }
+});
+
+test('cards: more jumps in the air, another pace, and room to stand', () => {
+  const p = standing(), jump = (jumps) => act(p, { jump: true, jumps });
+  act(p, { jump: true }); run(p, 0.3);
+  assert.deepEqual(jump(0).filter((e) => e === 'jump'), [], 'none without the card');
+  run(p, 0.01);
+  Object.assign(p, standing());
+  act(p, { jump: true }); run(p, 0.3);
+  const vy = p.vy;
+  assert.ok(jump(1).includes('jump') && p.vy > vy, 'one with it');
+  run(p, 0.2);
+  assert.ok(!jump(1).includes('jump'), 'and no second');
+
+  const walk = M.WALK;
+  setPace(0.5); assert.equal(M.WALK, walk / 2);
+  setPace(1); assert.equal(M.WALK, walk);
+
+  const { min, max } = MAPS[0].boxes.find((b) => b.max[1] - b.min[1] > 1.5);
+  assert.equal(free((min[0] + max[0]) / 2, min[1] + 0.1, (min[2] + max[2]) / 2, 1.8), false, 'inside a wall');
+  assert.equal(free(p.x, 50, p.z, 1.8), true);
 });

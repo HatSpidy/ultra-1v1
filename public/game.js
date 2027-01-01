@@ -1,5 +1,5 @@
 import {
-  WEAPONS, LOADOUT, OPEN, validLoadout, scatter, PUNCH, WAVE, COIN, SPAWNS, MAPS, spawnsOf, HP, M, setMap, setMoves, newPlayer, step, shove, shootRay, slash,
+  WEAPONS, LOADOUT, OPEN, validLoadout, scatter, PUNCH, WAVE, COIN, SPAWNS, MAPS, spawnsOf, HP, M, setMap, setMoves, setPace, newPlayer, step, shove, shootRay, slash,
   coinAt, coinLife, refill, takeCoin, ricochet, rearm,
 } from './shared.js';
 import { createCamera } from './camera.js';
@@ -8,6 +8,7 @@ import { createView } from './view.js';
 import { hud } from './hud.js';
 import { sfx } from './sfx.js';
 import { practiceLink } from './bot.js';
+import { createOkGame } from './okgame.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -38,7 +39,12 @@ if (!/^[a-z0-9]{1,12}$/.test(room ?? '')) {
   url.searchParams.set('room', room);
   history.replaceState(null, '', url);
 }
-$('link').value = url.href;
+// The link opens the mode it was copied in
+function linkFor(overkill) {
+  if (overkill) url.searchParams.set('mode', 'overkill'); else url.searchParams.delete('mode');
+  history.replaceState(null, '', url);
+  $('link').value = url.href;
+}
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(url.href); hud.status('Link copied'); }
   // the clipboard needs https or localhost, so select the text for a manual copy
@@ -57,9 +63,10 @@ $('level').value = localStorage.getItem('level') ?? 'normal';
 $('level').onchange = () => localStorage.setItem('level', $('level').value);
 setting('sens', (v) => { sens = v; });
 setting('scopesens', (v) => { scopeSens = v; });
+let ok = null; // the overkill mode, made further down
 setting('fov', (v) => view.setFov(v));
 setting('vol', (v) => sfx.volume(v));
-hud.quality((q) => { view.setQuality?.(q); view.fx.quality(q === 'low'); });
+hud.quality((q) => { view.setQuality?.(q); view.fx.quality(q === 'low'); ok?.quality(q === 'low'); });
 hud.onRank(() => sfx.play('rank'));
 const heard = { x: 0, y: 0, z: 0 };
 view.fx.onBounce((name, x, y, z) => { heard.x = x; heard.y = y; heard.z = z; sfx.play(name, heard); });
@@ -114,13 +121,13 @@ async function lock() {
 $('play').onclick = lock;
 document.addEventListener('pointerlockchange', () => {
   release();
-  hud.menu(!playing(), 'Resume');
+  hud.menu(!playing(), mode === 'overkill' && !ok.running ? 'Play' : 'Resume');
   if (playing()) {
     localStorage.setItem('playing', '1');
     if (!started) carry();
     started = true;
-    send({ t: 'ready' });
-  } else localStorage.removeItem('playing');
+    send({ t: 'ready', on: true });
+  } else { localStorage.removeItem('playing'); if (mode === 'overkill') send({ t: 'ready', on: false }); }
 });
 window.addEventListener('blur', release);
 
@@ -130,27 +137,37 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
+  const digit = /^Digit[123]$/.test(e.code) && e.code[5] - 1;
   if (ACTIONS[e.code]) pressed[ACTIONS[e.code]] = true;
+  if (mode === 'overkill') {
+    if (e.code === 'KeyF') ok.shield();
+    if (e.code === 'KeyR') ok.reload();
+    if (digit !== false && ok.picking) ok.ui.key(digit);
+    return;
+  }
   if (e.code === 'KeyF') punching = press();
-  if (/^Digit[123]$/.test(e.code)) pick(e.code[5] - 1);
+  if (digit !== false) pick(digit);
   if (e.code === 'KeyQ') pick(lastSlot);
   if (e.code === 'KeyR') view.inspect();
 });
 document.addEventListener('keyup', (e) => keys.delete(e.code));
 document.addEventListener('mousemove', (e) => {
   if (!playing()) return;
+  if (ok.picking) return ok.ui.move(e.movementX, e.movementY);
   const k = eased(ads), turn = 0.002 * sens / zoomNow() * (1 + (scopeSens - 1) * k); // as fast on the screen as without the scope
   yaw -= e.movementX * turn;
   pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * turn));
 });
 document.addEventListener('mousedown', (e) => {
   if (!playing()) return;
+  if (ok.picking) { if (e.button === 0) ok.ui.click(); return; }
+  if (mode === 'overkill' && e.button === 2) return ok.shield();
   if (e.button === 0) { firing = true; clicked = press(); }
   if (e.button === 2) tossing = aiming = true;
 });
 document.addEventListener('contextmenu', (e) => { if (playing()) e.preventDefault(); });
 document.addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; if (e.button === 2) aiming = false; });
-document.addEventListener('wheel', (e) => { if (playing() && e.deltaY) pick((loadout.indexOf(weapon) + (e.deltaY > 0 ? 1 : 2)) % 3); }, { passive: true });
+document.addEventListener('wheel', (e) => { if (playing() && e.deltaY && mode !== 'overkill') pick((loadout.indexOf(weapon) + (e.deltaY > 0 ? 1 : 2)) % 3); }, { passive: true });
 function pick(slot) {
   if (loadout[slot] === weapon) return;
   sfx.play('swap');
@@ -184,7 +201,7 @@ const sendLoadout = () => send({ t: 'loadout', w: chosen, rifle: Number($('rifle
 const openGuns = () => (mode === 'snipe' ? [Number($('rifle').value), OPEN.snipe.guns[1]] : OPEN[code()].guns);
 function carry() {
   const slot = loadout.indexOf(weapon);
-  loadout = isOpen() ? [...openGuns(), chosen[2]] : chosen;
+  loadout = mode === 'overkill' ? [4, 4, 4] : isOpen() ? [...openGuns(), chosen[2]] : chosen;
   if (loadout[slot] === weapon) return;
   weapon = loadout[slot];
   hud.setWeapon(weapon);
@@ -196,7 +213,7 @@ function slotNote(theirs) {
 
 // ---------- network ----------
 let ws, drawing = false, started = false, // started: pressed Play since joining
-   mode = 'room'; // 'room': by link, 'anyone' and 'snipe': a free-for-all with whoever is there, 'practice': the bot
+   mode = 'room'; // 'room': by link, 'anyone' and 'snipe': a free-for-all with whoever is there, 'practice': the bot, 'overkill': teams and cards, see okgame.js
 const isOpen = () => mode === 'anyone' || mode === 'snipe';
 const code = () => (mode === 'anyone' ? $('hits').value : mode === 'snipe' ? 'snipe' : room);
 $('hits').value = localStorage.getItem('hits') === 'one' ? 'one' : 'any';
@@ -217,13 +234,13 @@ function sendState() {
 }
 // for moves the server checks against where we are right now
 const act = (m) => { sendState(); send(m); };
-const showStatus = () => hud.status(mode === 'practice' ? 'Practice match against the bot' : myId === null ? 'Connecting...' : drawing ? 'Connected. Loading the map...'
+const showStatus = () => hud.status(mode === 'overkill' && myId !== null && !drawing ? ok.statusText() : mode === 'practice' ? 'Practice match against the bot' : myId === null ? 'Connecting...' : drawing ? 'Connected. Loading the map...'
   : isOpen() ? (players > 1 ? `${players} of 5 players are in` : 'Only you are in. Warm up until someone joins.')
     : players > 1 ? '2 of 2 players are in' : '1 of 2 players is in. Send the link to your opponent.');
 
 // ---------- opponents ----------
 const COLOURS = [0xff4a3d, 0x3da2ff, 0xffd02e, 0x3fe070, 0xd66bff]; // by id, in the free-for-all
-const colour = (id) => (isOpen() ? COLOURS[id] : undefined);
+const colour = (id) => (mode === 'overkill' ? ok.colour(id) : isOpen() ? COLOURS[id] : undefined);
 const who = (id) => ({ name: id === myId ? 'You' : isOpen() ? `Player ${id + 1}` : 'Foe', colour: colour(id) ?? (id === myId ? 0xff9c38 : 0xff3d2a) });
 function foeOf(id) {
   if (!foes.has(id)) foes.set(id, { id, snaps: createSnapshots(), body: view.enter(colour(id)), dead: false, hook: null, pose: null });
@@ -254,12 +271,43 @@ const upright = () => [...foes.values()].filter((f) => f.pose);
 // from one place to another, flat, with length 1
 const flat = (a, b) => { const x = b.x - a.x, z = b.z - a.z, n = Math.hypot(x, z) || 1; return [x / n, 0, z / n]; };
 
+// ---------- overkill: what that mode may use from here ----------
+ok = createOkGame({
+  view, sfx, hud, send, act: (m) => act(m), foes, foeOf, playing, shake,
+  id: () => myId, me: () => me, dead: () => dead, aim: () => ({ yaw, pitch }), status: () => showStatus(),
+  // who can be hit, by id, where they are drawn
+  targets: () => upright().map((f) => ({ id: f.id, x: f.pose.x, y: f.pose.y, z: f.pose.z, h: f.pose.h })),
+  recolour(id, c) { const f = foes.get(id); if (f.body.colour === c) return; view.leave(f.body); f.body = view.enter(c); },
+  spawn: (m) => on.spawn(m),
+  push(v, still) { shove(me, v); if (!still) shake(0.3); },
+  place(x, y, z) { Object.assign(me, { x, y, z, vy: Math.max(0, me.vy) }); prev = { ...me }; },
+  hurt(by, amount) {
+    const at = foes.get(by)?.pose, c = Math.cos(yaw), s = Math.sin(yaw), dx = at ? at.x - me.x : 0, dz = at ? at.z - me.z : 0;
+    hud.hurt(at ? Math.atan2(dx * c - dz * s, -dx * s - dz * c) : undefined);
+    shake(amount);
+    if (amount > 0.1) sfx.play('hurt');
+  },
+  fall(id, by) {
+    if (id === myId) { dead = true; sfx.play('die'); hud.flowLost(); return; }
+    const f = foes.get(id), from = by === myId ? me : foes.get(by)?.pose;
+    if (!f || f.dead) return;
+    if (f.pose) {
+      const { x, y, z } = f.pose, [dx, , dz] = from ? flat(from, f.pose) : [0, 0, 0];
+      view.fx.death(x, y + 1, z);
+      f.body.die([dx * 7, 2.5, dz * 7]);
+      if (by !== myId) sfx.play('die', { x, y, z });
+    }
+    f.dead = true; f.pose = null;
+  },
+});
+ok.quality($('quality').value === 'low');
+
 // ---------- messages ----------
 const on = {
   hello(m) {
     myId = m.id;
     setLocked(false);
-    if (playing()) send({ t: 'ready' });
+    if (playing()) send({ t: 'ready', on: true });
     if (m.kept) foes.forEach((f) => f.snaps.reset()); // another line has another delay
     else { dropAll(); started = playing(); }
     sendLoadout();
@@ -302,7 +350,7 @@ const on = {
     pressed = { jump: false, dash: false, slide: false, hook: false }; // drop taps made while dead
     sendState(); // a hidden tab draws no frames, but must still appear in the arena
     hud.setHp(HP);
-    hud.message(players > 1 ? 'FIGHT' : 'WARM UP', 900);
+    if (mode !== 'overkill') hud.message(players > 1 ? 'FIGHT' : 'WARM UP', 900);
   },
   s(m) {
     const [x, y, z, sy, sp, h, dash, slide, w] = m.s;
@@ -413,6 +461,8 @@ const on = {
 function setMode(next) {
   mode = next;
   setMoves(mode === 'snipe');
+  linkFor(mode === 'overkill');
+  ok.show(mode === 'overkill');
   for (const el of document.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
   leave();
   slotNote();
@@ -434,11 +484,11 @@ function leave() {
 // spare: a second line beside the one in use. It only takes over if it leads to our seat, or to other players.
 function connect(spare = false) {
   const mine = mode === 'practice' ? practiceLink({ level: () => $('level').value, active: playing, map: Number($('map').value) })
-    : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${code()}&key=${key}`);
+    : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${code()}&key=${key}${mode === 'overkill' ? '&mode=overkill' : ''}`);
   if (!spare) ws = mine;
   let early = [], kept = false;
   const patience = setTimeout(() => { if (early) mine.close(); }, 7000); // a line that stays silent: try another
-  const hear = (m) => on[m.t]?.(m);
+  const hear = (m) => ((mode === 'overkill' && ok.on[m.t]) || on[m.t])?.(m);
   mine.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (!early) { if (mine === ws) hear(m); return; }
@@ -480,8 +530,9 @@ function plan() {
   changing = setTimeout(check, 2500 + Math.random() * 1000);
 }
 // some browsers remember the choice when the page is loaded again
-document.querySelector('[name=mode][value=room]').checked = true;
-setMode('room');
+const first = url.searchParams.get('mode') === 'overkill' ? 'overkill' : 'room';
+document.querySelector(`[name=mode][value=${first}]`).checked = true;
+setMode(first);
 
 const ahead = () => [-Math.sin(yaw), 0, -Math.cos(yaw)]; // where we look, flat
 
@@ -504,6 +555,7 @@ function swing(eye, d, range) {
 }
 // Returns false while the weapon is not ready. frame: ms since the last one
 function fire(now, eye, frame, weapon) {
+  if (mode === 'overkill') return ok.fire(now, eye, frame);
   if (now < ready[weapon]) return false;
   const w = WEAPONS[weapon], loose = w.scope ? Math.max(0, 1 - ads / SHARP) : 1, empty = !!w.reload && ++fired % 2 === 0;
   ready[weapon] = rearm(ready[weapon], now, empty ? w.reload : w.cd, frame);
@@ -591,7 +643,7 @@ function aimHook() {
   if (dist > M.HOOK_RANGE || dist < M.HOOK_NEAR) return {};
   return on ? { at: chest(on.pose), on } : { at: eye.map((e, i) => e + d[i] * dist) };
 }
-const canHook = () => !isOpen(); // the free-for-all is played without it
+const canHook = () => !isOpen() && mode !== 'overkill'; // the free-for-all is played without it
 const hookPoint = () => aimHook().at;
 
 // ---------- loop ----------
@@ -608,9 +660,11 @@ function frame(now) {
   while (acc >= DT) {
     acc -= DT;
     prev = { ...me };
+    const moves = mode === 'overkill' ? ok.moves() : null, still = moves?.held;
+    if (moves) setPace(moves.pace);
     if (dead) { camera.step(me, [], { strafe: 0, yaw, fall: 0, climbed: 0 }, DT); continue; }
     const fall = -me.vy;
-    const events = step(me, { f, r, yaw, ...pressed, jump: pressed.jump || (keys.has('Space') && me.ground), slideHeld: keys.has('KeyC'), hook: pressed.hook && canHook() && hookPoint(), hookHeld: keys.has('KeyE'), slow: 1 - 0.45 * ads }, DT);
+    const events = step(me, { f: still ? 0 : f, r: still ? 0 : r, yaw, ...(!still && pressed), jump: !still && (pressed.jump || (keys.has('Space') && me.ground)), jumps: moves?.jumps, slideHeld: !still && keys.has('KeyC'), hook: pressed.hook && canHook() && hookPoint(), hookHeld: keys.has('KeyE'), slow: 1 - 0.45 * ads }, DT);
     if (hooked && me.hook) me.hook = chest(hooked.pose) ?? me.hook;
     pressed = { jump: false, dash: false, slide: false, hook: false };
     camera.step(me, events, { strafe: r, yaw, fall, climbed: me.y - prev.y }, DT);
@@ -624,7 +678,7 @@ function frame(now) {
       if (e === 'slamLand') {
         shake(0.6);
         const drop = me.slamFrom - me.y;
-        if (drop >= WAVE.fall) { view.fx.wave([me.x, me.y, me.z], WAVE.range); act({ t: 'slam', fall: +drop.toFixed(2) }); }
+        if (drop >= WAVE.fall && mode !== 'overkill') { view.fx.wave([me.x, me.y, me.z], WAVE.range); act({ t: 'slam', fall: +drop.toFixed(2) }); }
       }
     }
   }
@@ -638,7 +692,7 @@ function frame(now) {
     const frame = dt * 1000, fresh = (p) => p && now - p.at < PRESS;
     if (punching && (!punching.seen || fresh(punching)) && !punch(now, eye, frame)) punching.seen = true;
     else punching = null;
-    if (tossing) toss(now, eye);
+    if (tossing && mode !== 'overkill') toss(now, eye);
     // a click belongs to the weapon it was made with: after a switch it only counts if it could fire at once
     if (clicked && (!clicked.seen || (fresh(clicked) && clicked.w === weapon)) && !fire(now, eye, frame, clicked.w)) clicked.seen = true;
     else {
@@ -664,6 +718,8 @@ function frame(now) {
     hud.scope(scoped, trailX, trailY);
   }
 
+  const watching = mode === 'overkill' && ok.watch();
+  if (watching) eye.splice(0, 3, ...watching);
   const speed = Math.hypot(me.vx, me.vz);
   hud.setStamina(me.stamina);
   hud.setSpeed(speed);
@@ -677,6 +733,8 @@ function frame(now) {
   view.fx.wind(eye[0], eye[1], eye[2], me.vx, me.vy, me.vz, dt);
   if (me.sliding) view.fx.slide(mix('x'), mix('y'), mix('z'), me.vx, me.vz, dt, !me.ground);
   const cam = { active: playing(), x: eye[0], y: eye[1], z: eye[2], yaw, pitch, roll: roll * (1 - 0.85 * scoped), ads: scoped, zoom: zoomNow(), speed, weapon, ground: me.ground, slide: me.sliding, dash: me.dash > 0, vx: me.vx, vy: me.vy, vz: me.vz };
+  if (watching) cam.ads = 1; // without the gun
+  if (mode === 'overkill') ok.frame(dt);
   sfx.update(cam, dt);
   sfx.foe(near?.pose, dt, near);
   // Nobody sees more than about 150 frames a second, and the menu needs only a few: the graphics card may rest.

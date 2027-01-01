@@ -1,15 +1,16 @@
 import { WebSocketServer } from 'ws';
 import { createRooms } from './public/rules.js';
+import { createOverkill } from './public/overkill.js';
 
-// Lets players join rooms through this HTTP server: ?room=code&key=secret of this browser
+// Lets players join rooms through this HTTP server: ?room=code&key=secret of this browser, and &mode=overkill for that kind
 export function attach(server) {
-  const rooms = createRooms();
-  const wss = new WebSocketServer({ server, maxPayload: 1024 });
+  const rooms = createRooms(), overkill = createOverkill();
+  const wss = new WebSocketServer({ server, maxPayload: 2048 });
   wss.on('connection', (ws, req) => {
     ws.on('error', () => ws.terminate());
     const query = new URLSearchParams(req.url.split('?')[1]), code = query.get('room') ?? '';
     if (!/^[a-z0-9]{1,12}$/.test(code)) return ws.close(4000, 'bad room');
-    const player = rooms.join(code, (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); }, query.get('key'));
+    const player = (query.get('mode') === 'overkill' ? overkill : rooms).join(code, (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); }, query.get('key'));
     if (!player) return ws.close(4001, 'full');
     ws.alive = true;
     ws.on('pong', () => { ws.alive = true; });

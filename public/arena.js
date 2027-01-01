@@ -10,6 +10,7 @@ export const LOOKS = {
   'ICE TEMPLE': { pale: true, power: 0.62, armour: 0x35182a, foe: 0xff0f4a, mine: 0xd84800 },
   'ORBIT': { power: 1.2, armour: 0xe4e0c8, foe: 0xffd21f, mine: 0x9dffb0, body: 4 },
   'RUST HARBOUR': { power: 1, armour: 0xd8dde0, foe: 0x5cf4ff, mine: 0xffc060, body: 3 },
+  'SUN CITADEL': { pale: true, power: 0.75, armour: 0x3a3f4c, foe: 0x1446ff, mine: 0xd84800 },
 };
 
 export function canvasTexture(size, draw) {

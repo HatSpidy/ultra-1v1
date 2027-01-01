@@ -49,7 +49,7 @@ export function createView(canvas) {
   const studio = studioReflections(renderer);
   let reflections = studio, loading = 0; // loading: counts the maps being prepared, 0 when the picture is ready
   // one body per opponent, all made now: nobody who joins causes a stutter
-  const bodies = createFoes(scene, reflections, 4), free = [...bodies];
+  const bodies = createFoes(scene, reflections, 8), free = [...bodies];
   const inPicture = new THREE.Frustum(), seenFrom = new THREE.Matrix4(), around = new THREE.Sphere(new THREE.Vector3(), 2);
   const fx = createEffects(scene, gunScene, reflections);
   const arms = createViewModel(gunScene, reflections);
@@ -179,7 +179,7 @@ export function createView(canvas) {
   resize();
 
   return {
-    camera, fx, renderer,
+    camera, scene, fx, renderer,
     get low() { return low; },
     setFov(degrees) { baseFov = degrees; },
     // settles when it can be seen
