@@ -10,7 +10,7 @@ const steel = S('metal_plate_02', 3, [0.8, 0.8, 0.85], [0.228, 0.195, 0.169]);
 const dark = plain([0.035, 0.035, 0.04], 0.55, 0.4);
 const LAMP = { emissive: true, albedo: [0, 0, 0], tint: [1, 1, 1], size: 1 };
 
-// sky.lift bends the picture so its low sun and clouds stand higher, sky.from leaves out its bottom part. sun.at points towards the sun.
+// sky.lift bends the picture so its low sun and clouds stand higher, sky.from leaves out its bottom part, sky.tint recolours it. sun.at points towards the sun.
 // ambient: fallback and opponent light [above, below]. haze: fog colour, start, end.
 export const SCENES = {
   'HELL FOUNDRY': {
@@ -88,6 +88,31 @@ export const SCENES = {
     },
     skin: { 0x22252f: ['floor', 'floor'], 0x161922: ['wall', 'steel'], 0x596074: ['hull', 'deck'], 0x7a4fc0: ['hull', 'deck'], 0x3d8f86: ['hull', 'deck'] },
   },
+  'RUST HARBOUR': {
+    wall: 9, accent: [1, 0.55, 0.2],
+    sky: { file: 'sky_city', turn: -3.15, lift: 1, from: 0.17, power: 0.42, tint: [1.1, 1.05, 0.68] },
+    sun: { at: [-0.66, 0.5, 0.5], color: [1, 0.56, 0.36], power: 5 },
+    ambient: [[0.85, 0.7, 0.95], [0.5, 0.36, 0.32]], haze: [[0.13, 0.08, 0.13], 40, 420], exposure: 1.15,
+    surfaces: {
+      floor: S('asphalt_04', 5, [1, 0.96, 0.98], [0.102, 0.1, 0.097], { macro: 0.4, wet: 1 }),
+      wall: S('worn_corrugated_iron', 4, [0.55, 0.56, 0.62], [0.205, 0.199, 0.192], { grime: 0.6 }),
+      // painted containers
+      red: S('worn_corrugated_iron', 4, [1.7, 0.24, 0.13], [0.205, 0.199, 0.192], { grime: 0.5 }),
+      blue: S('worn_corrugated_iron', 4, [0.17, 0.5, 1.1], [0.205, 0.199, 0.192], { grime: 0.5 }),
+      green: S('worn_corrugated_iron', 4, [0.26, 0.85, 0.66], [0.205, 0.199, 0.192], { grime: 0.5 }),
+      sand: S('worn_corrugated_iron', 4, [1.9, 1.05, 0.25], [0.205, 0.199, 0.192], { grime: 0.5 }),
+      concrete: S('concrete_layers_02', 4, [0.8, 0.79, 0.8], [0.268, 0.259, 0.244], { grime: 0.6 }),
+      crane: S('metal_plate_02', 3, [2.5, 1.05, 0.2], [0.228, 0.195, 0.169], { grime: 0.5 }),
+      tread: S('metal_plate', 1.4, [0.75, 0.72, 0.85], [0.254, 0.193, 0.109], { macro: 0.5 }),
+      steel: { ...steel, tint: [1.25, 1.3, 1.4], albedo: [0.285, 0.254, 0.237] }, dark, lamp: LAMP,
+      hazard: plain([0.8, 0.8, 0.8], 0.6, 0, { draw: 'hazard', size: 1.2, albedo: [0.4, 0.28, 0.05] }),
+      paint: plain([0.58, 0.56, 0.48], 0.6, 0, { grime: 0.8 }),
+    },
+    skin: {
+      0x33343a: ['floor', 'floor'], 0x5a5c60: ['wall', 'steel'], 0x8f3022: ['red', 'red'], 0x24517e: ['blue', 'blue'], 0x2a6a5c: ['green', 'green'],
+      0xb0822c: ['sand', 'sand'], 0x77736b: ['concrete', 'concrete'], 0xa8641e: ['crane', 'tread'], 0x595d63: ['steel', 'tread'],
+    },
+  },
 };
 
 const mul = (c, k) => c.map((v) => v * k);
@@ -110,6 +135,7 @@ export function buildScenery(map) {
   const hang = (f, m, a, y, w, h, out, extra = {}) => {
     const { from = 0, ...rest } = extra, side = f.axis ? 0 : 2, p = { m, min: [0, y, 0], max: [0, y + h, 0], ...rest };
     p.min[side] = f.mid + a - w / 2; p.max[side] = f.mid + a + w / 2;
+    if (map.open) p.only ??= [0, 1, 2, 3, 4, 5].filter((i) => i !== (f.front ^ 1)); // nobody sees the back
     p.min[f.axis] = Math.min(f.at + f.s * from, f.at + f.s * out); p.max[f.axis] = Math.max(f.at + f.s * from, f.at + f.s * out);
     parts.push(p);
     return p;
@@ -118,7 +144,7 @@ export function buildScenery(map) {
     const side = 2 - axis;
     return { axis, s, at: s > 0 ? b.max[axis] : b.min[axis], mid: (b.min[side] + b.max[side]) / 2, w: b.max[side] - b.min[side], y: b.min[1], h: b.max[1] - b.min[1], front: axis * 2 + (s > 0 ? 1 : 0) };
   }));
-  const walls = [0, 2].flatMap((axis) => [-1, 1].map((s) => ({ axis, s: -s, at: s * 32, mid: 0, w: 64, y: 0, h: scene.wall, front: axis * 2 + (s > 0 ? 0 : 1) })));
+  const walls = [0, 2].flatMap((axis) => [-1, 1].map((s) => ({ axis, s: -s, at: s * map.half, mid: 0, w: map.half * 2, y: 0, h: scene.wall, front: axis * 2 + (s > 0 ? 0 : 1) })));
   // a frame around a box: inn and out are measured from its sides
   const ring = (b, m, y, h, out, inn, extra) => {
     const [x0, , z0] = b.min, [x1, , z1] = b.max, box = (ax, az, bx, bz) => parts.push({ m, min: [ax, y, az], max: [bx, y + h, bz], ...extra });
@@ -140,7 +166,7 @@ export function buildScenery(map) {
   const solids = [], low = scene.wall;
   for (const { min, max, color } of map.boxes) {
     const [side, top] = scene.skin[color], floor = min[1] < 0, wall = max[1] - min[1] > 30;
-    const p = { m: side, top, min: [...min], max: [...max], res: floor ? 4.5 : wall ? 2 : 4 };
+    const p = { m: side, top, min: [...min], max: [...max], res: floor ? (map.open ? 3.5 : 4.5) : wall ? 2 : map.open ? 3 : 4 };
     if (floor) p.only = [3];
     if (wall) {
       p.max[1] = low;
@@ -394,6 +420,142 @@ export function buildScenery(map) {
     for (const s of [-1, 1]) {
       bar('white', 2, s * 14, -4, s * 52, 5, 30, far); bar('steel', 2, s * 14, -4, s * 42, 5.2, 1.2, far); bar('orange', 2, s * 14, -4, s * 60, 5.05, 0.8, far);
       put('lamp', s * 14, 1.2, s * 48, 0.5, 0.5, 0.5, { emit: [9, 1, 0.6], power: 0 });
+    }
+  }
+
+  if (map.name === 'RUST HARBOUR') {
+    const sodium = [9, 4.6, 1.9], flood = [7, 6.4, 5.4], BRAND = { red: 'HELIO', blue: 'PILOT', green: 'FLEET', sand: 'COTTO' }, paints = Object.keys(BRAND);
+    // letters out of straight strokes: x, y, width, height in a field of 3 by 5
+    const LETTERS = {
+      C: [[0, 0, 1, 5], [1, 0, 2, 1], [1, 4, 2, 1]], E: [[0, 0, 1, 5], [1, 0, 2, 1], [1, 2, 1.5, 1], [1, 4, 2, 1]], F: [[0, 0, 1, 5], [1, 2, 1.5, 1], [1, 4, 2, 1]],
+      H: [[0, 0, 1, 5], [2, 0, 1, 5], [1, 2, 1, 1]], I: [[1, 0, 1, 5]], L: [[0, 0, 1, 5], [1, 0, 2, 1]], O: [[0, 0, 1, 5], [2, 0, 1, 5], [1, 0, 1, 1], [1, 4, 1, 1]],
+      P: [[0, 0, 1, 5], [1, 4, 2, 1], [2, 3, 1, 1], [1, 2, 2, 1]], R: [[0, 0, 1, 5], [1, 4, 2, 1], [2, 3, 1, 1], [1, 2, 1.4, 1], [2, 0, 1, 2]], T: [[1, 0, 1, 4], [0, 4, 3, 1]], 4: [[2, 0, 1, 5], [0, 2, 1, 3], [1, 2, 1, 1]], ' ': [],
+    };
+    const decal = (f, m, a, y, w, h) => hang(f, m, a, y, w, h, 0.012, { only: [f.front], flat: true });
+    const write = (f, text, a, y, high) => {
+      const k = high / 5, left = f.front === 0 || f.front === 5 ? 1 : -1; // the way the text runs, seen from the front
+      [...text].forEach((c, i) => { for (const [x, v, w, h] of LETTERS[c]) decal(f, 'paint', a + left * ((i - text.length / 2) * 4 + 0.5 + x + w / 2) * k, y + v * k, w * k, h * k); });
+    };
+    for (const f of walls) {
+      hang(f, 'concrete', 0, 0, 92, 3, 0.16, { res: 2 }); hang(f, 'steel', 0, 3, 92, 0.16, 0.22);
+      hang(f, 'hazard', 0, 2.5, 92, 0.25, 0.18);
+      hang(f, 'steel', 0, low - 0.35, 92, 0.4, 0.24);
+      for (let a = -44; a <= 44; a += 8) {
+        hang(f, 'steel', a, 3.1, 0.45, low - 3.2, 0.08); hang(f, 'steel', a, 3.1, 0.12, low - 3.2, 0.26, { from: 0.08 }); hang(f, 'steel', a, 3.1, 0.45, low - 3.2, 0.32, { from: 0.26 });
+      }
+      for (let a = -40; a <= 40; a += 16) lamp(f, a, 6.9, 1.8, 0.45, sodium, 14, { out: 0.4 });
+      for (const [a, m] of [[-24, 'blue'], [0, 'red'], [24, 'green']]) { // roller gates
+        hang(f, 'dark', a, 0, 8.6, 5.6, 0.2); hang(f, m, a, 0, 7.6, 5.1, 0.24);
+        for (const e of [-4, 4]) hang(f, 'hazard', a + e, 0, 0.5, 5.6, 0.3);
+        hang(f, 'crane', a, 5.5, 8.6, 0.7, 0.42); hang(f, 'steel', a, 0, 7.6, 0.25, 0.3); hang(f, 'paint', a, 2.2, 7.6, 0.5, 0.25);
+      }
+      for (const a of [-36, -32, -16, -12, -8, 8, 12, 16, 32, 36]) bar('dark', f.axis, ...(f.axis ? [a, 1.3, f.at + f.s * 0.28] : [f.at + f.s * 0.28, 1.3, a]), 0.62, 0.26); // tyres
+      const along = f.axis ? 0 : 2, c = (y, out) => { const v = [0, y, 0]; v[f.axis] = f.at + f.s * out; return v; };
+      bar('steel', along, ...c(3.5, 0.36), 0.11, 92); bar('crane', along, ...c(3.85, 0.33), 0.08, 92);
+    }
+    for (const b of solids) {
+      const faces = facesOf(b), skin = scene.skin[b.color][0], y = b.min[1], top = b.max[1];
+      if (paints.includes(skin)) {
+        ring(b, skin, top - 0.2, 0.215, 0.05, 0.14); ring(b, skin, y, 0.22, 0.05, 0.1);
+        corners(b, skin, 0.24, 0.045); corners(b, 'steel', 0.3, 0.065, y, y + 0.2); corners(b, 'steel', 0.3, 0.065, top - 0.2, top + 0.02);
+        const long = Math.max(b.w, b.d);
+        for (const f of faces) {
+          if (f.w < long) { // the doors
+            hang(f, 'dark', 0, y + 0.24, 0.05, 2.5, 0.02);
+            for (const a of [-1.05, -0.4, 0.4, 1.05]) { hang(f, 'steel', a, y + 0.12, 0.07, 2.7, 0.1); hang(f, 'steel', a + 0.14, y + 1.15, 0.34, 0.08, 0.12); }
+            decal(f, 'paint', 0.72, y + 2.05, 0.5, 0.34); decal(f, 'paint', 0.72, y + 1.85, 0.5, 0.06);
+          } else {
+            write(f, BRAND[skin], 0, y + 1.05, long > 8 ? 1.15 : 0.8);
+            for (const [w, v] of [[0.9, 2.5], [0.6, 2.3]]) decal(f, 'paint', (rnd() < 0.5 ? -1 : 1) * (long / 2 - 0.9), y + v, w, 0.1);
+          }
+        }
+      } else if (b.h > 10) { // the tower: a harbour control room on top
+        for (const k of [0, 4, 8]) ring(b, 'concrete', k, 0.35, 0.08, 0.1);
+        ring(b, 'hazard', 0.6, 0.6, 0.03, 0.1); ring(b, 'hazard', top - 0.14, 0.155, 0.06, 0.3); ring(b, 'steel', top - 0.5, 0.36, 0.1, 0.1);
+        for (const f of faces) {
+          hang(f, 'dark', 0, 9.7, 3.9, 1.5, 0.05); hang(f, 'lamp', 0, 9.8, 3.7, 1.3, 0.06, { from: 0.05, emit: [1.5, 1, 0.55], power: 2 });
+          for (const a of [-1.85, -0.93, 0, 0.93, 1.85]) hang(f, 'dark', a, 9.7, 0.1, 1.5, 0.12);
+          hang(f, 'steel', 0, 9.55, 4.1, 0.14, 0.2);
+          write(f, 'PIER 4', 0, 6.5, 0.8);
+          lamp(f, 0, 3.1, 1.2, 0.35, sodium, 12);
+        }
+      } else if (b.color === 0x77736b) { // concrete barriers
+        for (const f of faces) if (f.w > 2) for (let a = -f.w / 2 + 0.7; a < f.w / 2; a += 1.2) decal(f, 'paint', a, 0.55, 0.6, 0.3);
+        ring(b, 'concrete', 0, 0.28, 0.1, 0.1); ring(b, 'hazard', top - 0.1, 0.11, 0.02, 0.16);
+      } else if (b.h < 2.5 && !b.high) { // steel crates
+        ring(b, 'crane', y, 0.24, 0.05, 0.1); ring(b, 'crane', top - 0.22, 0.235, 0.05, 0.2); corners(b, 'crane', 0.26, 0.05);
+        for (const f of faces) { hang(f, 'dark', 0, 0.5, 1.5, 1.4, 0.03); hang(f, 'steel', 0, 0.6, 1.3, 1.2, 0.06); }
+      } else if (b.w < 1) { // posts of the gangways
+        ring(b, 'hazard', 0.3, 1.4, 0.03, 0.05); ring(b, 'steel', 0, 0.3, 0.1, 0.1);
+      } else if (b.w < 2) { // legs of the crane
+        if (!b.high) {
+          ring(b, 'hazard', 0.5, 1.5, 0.03, 0.1); ring(b, 'dark', 0, 0.5, 0.12, 0.1); ring(b, 'steel', 4, 0.3, 0.06, 0.1);
+          for (const f of faces) { hang(f, 'dark', 0, 2.5, 0.9, 1.1, 0.02); hang(f, 'dark', 0, 4.9, 0.9, 1.6, 0.02); lamp(f, 0, 6.7, 0.8, 0.3, sodium, 12); }
+        } else ring(b, 'steel', y, 0.16, 0.05, 0.1);
+      } else if (b.color === 0xa8641e && y === 9) { // its trolley
+        ring(b, 'hazard', top - 0.14, 0.155, 0.04, 0.3); ring(b, 'dark', y, 0.2, 0.06, 0.1);
+        for (const f of faces) { hang(f, 'dark', 0, y + 1, f.w - 0.7, 0.9, 0.03); hang(f, 'lamp', 0, y + 1.1, f.w - 0.9, 0.7, 0.04, { from: 0.03, emit: [1.5, 1, 0.55], power: 2 }); hang(f, 'dark', 0, y + 1, 0.12, 0.9, 0.08); }
+      } else { // decks
+        const long = Math.max(b.w, b.d), across = b.d > b.w;
+        ring(b, 'hazard', top - 0.14, 0.155, 0.04, 0.32); ring(b, 'steel', y - 0.05, 0.18, 0.06, 0.3);
+        for (const f of faces) for (let a = -f.w / 2 + 1; a < f.w / 2; a += 1.5) hang(f, skin, a, y + 0.1, 0.1, b.h - 0.25, 0.06);
+        for (let t = -long / 2 + 1.5; t < long / 2; t += 3) put('steel', b.x + (across ? 0 : t), y - 0.25, b.z + (across ? t : 0), across ? b.w - 0.4 : 0.2, 0.25, across ? 0.2 : b.d - 0.4);
+        for (let n = long > 20 ? 4 : long > 8 ? 2 : 0, i = 0; i < n; i++) {
+          const t = ((i + 0.5) / n - 0.5) * long, x = b.x + (across ? 0 : t), z = b.z + (across ? t : 0);
+          put('dark', x, y - 0.42, z, 1.5, 0.12, 0.6); put('lamp', x, y - 0.44, z, 1.3, 0.02, 0.42, { emit: sodium, power: 11 });
+        }
+      }
+    }
+    // ropes and the frame that holds the container
+    for (const x of [-1.3, 1.3]) for (const z of [-1.9, 1.9]) bar('dark', 1, x, 7.2, z, 0.04, 1.7);
+    put('crane', 0, 6.3, 0, 2.6, 0.06, 4.2);
+    // rails, drains and painted bays
+    for (const x of [-12, 12]) { put('dark', x, 0, 0, 0.5, 0.01, 91); put('steel', x, 0, 0, 0.14, 0.03, 91); }
+    for (const x of [-9, 9]) put('hazard', x, 0, 0, 0.35, 0.012, 20);
+    for (const z of [-9, 9]) put('hazard', 0, 0, z, 18.35, 0.012, 0.35);
+    for (const s of [-1, 1]) {
+      for (let i = -5; i <= 5; i++) put('paint', i * 8, 0, s * 44.6, 0.15, 0.008, 2.6);
+      for (const [x, z, w, d] of [[22, 0, 4.4, 13.4], [0, 18, 13.4, 4.6], [20, 37, 4.4, 13.4], [-17, 37, 4.4, 13.4], [37, 20, 13.4, 4.4], [37, -17, 13.4, 4.4], [23, -29, 4.4, 13.4], [31, -27, 4.4, 13.4]]) {
+        ring({ min: [s * x - w / 2, 0, s * z - d / 2], max: [s * x + w / 2, 0, s * z + d / 2] }, 'paint', 0, 0.008, 0.07, 0.07, { res: 1 });
+      }
+      for (let t = -4; t <= 4; t++) { put('paint', s * 26.5, 0, t * 2.4, 0.16, 0.008, 1.3); put('paint', t * 2.4, 0, s * 25, 1.3, 0.008, 0.16); }
+      for (let t = 0; t < 7; t++) put('paint', s * (4.2 - t * 1.4), 0, s * 39, 0.6, 0.008, 3); // crossing
+    }
+
+    // behind the walls
+    const far = { res: 0.15 }, pile = (x, z, w, d, n) => { for (let i = 0; i < n; i++) put(paints[Math.floor(rnd() * 4)], x, i * 3, z, w, 2.96, d, far); };
+    put('dark', 0, -2.5, 0, 700, 0.1, 700, { res: 0.01, only: [3] }); // the sea
+    put('concrete', -4, -2.4, 0, 116, 1, 124, { res: 0.05 });
+    for (const s of [-1, 1]) for (let i = -4; i <= 4; i++) pile(i * 9.4 - 4, s * 55, 8.6, 3, 3 + Math.floor(rnd() * 3));
+    // a freighter
+    put('dark', 74, -2, -6, 22, 14, 120, far); put('red', 74, -2.2, -6, 22.3, 3, 120.3, far); put('paint', 74, 11.6, -6, 22.2, 0.5, 120.2, far);
+    for (let i = -4; i <= 3; i++) for (const x of [67.5, 74, 80.5]) { const n = 2 + Math.floor(rnd() * 3); for (let k = 0; k < n; k++) put(paints[Math.floor(rnd() * 4)], x, 12 + k * 3, i * 11, 6, 2.96, 10, far); }
+    put('paint', 74, 12, -56, 20, 19, 10, far); put('paint', 74, 31, -56, 25, 3, 7, far); put('crane', 74, 34, -58, 5, 9, 5, far);
+    for (let y = 14; y < 31; y += 3.2) put('lamp', 74, y, -56, 17, 0.9, 10.1, { emit: [1.9, 1.2, 0.6], power: 0 });
+    put('lamp', 74, 32, -56, 24, 1, 7.1, { emit: [1.2, 1.3, 1.1], power: 0 });
+    // ship-to-shore cranes
+    for (const z of [-30, 26]) {
+      for (const x of [51, 60]) for (const e of [-7, 7]) put('crane', x, 0, z + e, 1.5, 34, 1.5, far);
+      for (const y of [11, 26]) { for (const x of [51, 60]) put('crane', x, y, z, 1.3, 1.5, 14, far); for (const e of [-7, 7]) put('crane', 55.5, y, z + e, 9, 1.3, 1.3, far); }
+      for (const e of [-2, 2]) put('crane', 70, 33, z + e, 52, 1.8, 1.1, far);
+      put('crane', 53, 34, z, 9, 4, 7, far); put('crane', 56, 34, z, 1.4, 14, 1.4, far); put('dark', 72, 30.5, z, 4, 2.4, 3, far);
+      put('lamp', 56, 48, z, 0.8, 0.8, 0.8, { emit: [9, 0.6, 0.2], power: 0 }); put('lamp', 95.6, 33.5, z, 0.7, 0.7, 0.7, { emit: [9, 0.6, 0.2], power: 0 });
+      for (const x of [62, 82]) put('lamp', x, 32.8, z + 2, 1.6, 0.15, 0.8, { emit: flood, power: 0 });
+    }
+    // floodlights over the yard
+    for (const [x, z] of [[-52, 50], [52, 50], [-52, -50], [52, -50], [-54, 0]]) {
+      bar('steel', 1, x, 12, z, 0.32, 24, { ...far, r2: 0.5 });
+      put('dark', x, 23.4, z, 3.6, 1.8, 3.6, far);
+      for (const y of [23.6, 24.4]) put('lamp', x, y, z, 3.8, 0.55, 3.8, { emit: flood, power: 70 });
+    }
+    // warehouses, and a town across the water
+    for (const [z, d, h] of [[-32, 26, 14], [-2, 24, 11], [30, 30, 16]]) {
+      put('wall', -66, 0, z, 18, h, d, far); put('steel', -66, h, z, 19, 0.5, d + 1, far);
+      for (let e = -d / 2 + 3; e < d / 2; e += 4) put('lamp', -56.95, h - 2.6, z + e, 0.1, 1.1, 2.4, { emit: mul([1.7, 1.05, 0.5], 0.4 + rnd()), power: 0 });
+    }
+    for (let i = 0; i < 60; i++) {
+      const a = Math.PI * (0.55 + 0.9 * rnd()), d = 200 + rnd() * 60, size = 0.7 + rnd() * 0.7;
+      put('lamp', Math.cos(a) * d, 1 + rnd() ** 3 * 14, Math.sin(a) * d, size, size, size, { emit: mul(rnd() < 0.7 ? [1, 0.55, 0.22] : [0.8, 0.9, 1], 3), power: 0 });
     }
   }
   return parts;

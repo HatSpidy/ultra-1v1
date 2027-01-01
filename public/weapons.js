@@ -1,6 +1,8 @@
 import * as THREE from './three.module.js';
-import { createHand, NOISE, BUMP } from './hands.js';
+import { NOISE, BUMP } from './hands.js';
 import { buildKnife, animateKarambit } from './karambit.js';
+import { buildButterfly, animateButterfly } from './butterfly.js';
+import { rifle, eagle, doubleBarrel } from './guns.js';
 
 // Weapon models. They point to -z with the grip near the origin.
 // Every part carries `wear` per vertex: 1 where an edge rubs against hands and holsters. The shaders do the rest.
@@ -22,6 +24,10 @@ function slab(points, width, bevel = 0.004) {
     depth: width - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments: 14,
   });
   return g.translate(0, 0, bevel - width / 2).rotateY(Math.PI / 2);
+}
+// a bar with any cross-section [right, up], from one forward distance to another
+function beam(section, from, to, bevel) {
+  return extrude(outline(section), { depth: to - from - bevel * 2, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 14 }).translate(0, 0, bevel - to);
 }
 // Lathe work along the barrel direction: [forward, radius, wear of the band that ends here], smooth around, crisp along.
 function turned(profile, y = 0, x = 0, segments = 32) {
@@ -144,8 +150,8 @@ function makeMaterials(envMap) {
       ['roughnessmap_fragment', 'roughnessFactor = clamp(roughnessFactor + (mark.r - .62) * use.z + dirty * .3 - rub * .08, .08, 1.);'],
       ['metalnessmap_fragment', 'metalnessFactor = mix(metalnessFactor * (1. - dirty * .45), use.w, rub);'],
     ]);
-  // Oiled walnut. grip: [forward, up, half length, half height] of the checkered panel
-  const walnut = (grip) => patched(m(0x634128, 0, 0.45), 'walnut', { grip: { value: new THREE.Vector4(...grip) } }, NOISE + /* glsl */`
+  // Oiled walnut, or black rubber with the same grain and checkering. grip: [forward, up, half length, half height] of the checkered panel
+  const walnut = (grip, color = 0x634128) => patched(m(color, 0, 0.45), 'walnut', { grip: { value: new THREE.Vector4(...grip) } }, NOISE + /* glsl */`
     uniform vec4 grip;
     float panel(vec3 p) { vec2 q = abs(vec2(-p.z - grip.x, p.y - grip.y)) / grip.zw; return (1. - smoothstep(.93, 1., pow(q.x, 3.) + pow(q.y, 3.))) * smoothstep(.45, .75, abs(vAxis.x)); }
     float height(vec3 p) {
@@ -173,6 +179,8 @@ function makeMaterials(envMap) {
     shell: used(0x6d1512, 0, 0.42, 0x9a4a44, 0.35, 0.4),
     pistolWood: walnut([-0.128, -0.12, 0.052, 0.07]),
     stockWood: walnut([-0.202, -0.055, 0.052, 0.055]),
+    gripBlack: walnut([-0.16, -0.1, 0.085, 0.095], 0x232427),
+    chamber: new THREE.MeshBasicMaterial({ color: 0x08080a, side: THREE.DoubleSide }),
     bore: new THREE.MeshBasicMaterial({ color: 0x020202 }),
     sight: new THREE.MeshBasicMaterial({ color: 0xff7a22 }),
   };
@@ -189,7 +197,7 @@ function engraving(lines, width, height, side, x, f, y) {
     new THREE.MeshBasicMaterial({ map, color: 0x050505, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
 }
 
-// Hands are a little larger than life because the guns are. The numbers were fitted so skin and grip just touch.
+// Hands are a little larger than life because the guns are. The numbers of every grip were fitted so skin and gun just touch.
 export function hold(hand, { at, turn, wrist, curls }) {
   hand.pose(curls);
   hand.bones.wrist.rotation.set(...wrist);
@@ -199,8 +207,8 @@ export function hold(hand, { at, turn, wrist, curls }) {
   return hand;
 }
 
-// Returns [revolver, shotgun, karambit]. withHands is for the first-person view.
-// userData holds what moves: the revolver's body, drum, hammer and trigger; the shotgun's pump, bolt and trigger; each right hand.
+// Returns the models in the order of WEAPONS. withHands is for the first-person view.
+// userData holds what moves, and `grip`: how the right hand holds it.
 export function buildWeapons(parent, envMap, withHands) {
   const M = makeMaterials(envMap);
   const build = (muzzle, make) => {
@@ -290,8 +298,6 @@ export function buildWeapons(parent, envMap, withHands) {
         at: [0.039, -0.123, 0.112], turn: [0.085, 0.025, -0.007], wrist: [0.357, 0.201, -0.036],
         curls: { thumb: 1.1, index: [0.196, 0.008, 0], middle: [0.777, 0.839, 0.698], ring: [0.968, 0.741, 0.622], pinky: [0.875, 0.702, 0.468] },
       };
-      parts.right = hold(createHand(1, envMap), parts.grip);
-      parts.body.parent.add(parts.right.group);
     }
   });
 
@@ -365,17 +371,25 @@ export function buildWeapons(parent, envMap, withHands) {
         at: [0.047, -0.062, 0.226], turn: [0.05, 0.03, -0.05], wrist: [0.4, 0.25, -0.05],
         curls: { thumb: [0.95, 0.9, 0.7], index: [0.3, 0.1, 0.05], middle: [0.72, 0.68, 0.6], ring: [0.76, 0.68, 0.58], pinky: [0.7, 0.68, 0.5] },
       };
-      parts.right = hold(createHand(1, envMap), parts.grip);
-      parts.body.parent.add(parts.right.group);
       parts.support = { // the left hand under the pump, elbow out to the left. Relative to the pump
-        at: [-0.014, -0.014, -0.388], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],
+        on: pump, at: [-0.014, -0.014, -0.388], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],
         curls: { thumb: [0.974, -0.104, -0.101], index: [0.11, 0.11, 0.11], middle: [0.31, 0.419, 0.463], ring: [0.579, 0.522, 0.493], pinky: [0.743, 0.479, 0.476] },
       };
     }
   });
 
-  const karambit = build([0, 0, -0.2], (add, parts) => { parts.knife = add(buildKnife({ slab, pin, M })); });
-  karambit.userData.knife.position.y = -0.015; // the grip where the opponent's fist is
-  if (withHands) karambit.userData.anim = animateKarambit(karambit, karambit.userData.knife, envMap);
-  return [revolver, shotgun, karambit];
+  const knife = (make, animate, y) => {
+    const g = build([0, 0, -0.2], (add, parts) => { parts.knife = add(make({ slab, extrude, outline, pin, M })); });
+    g.userData.knife.position.y = y; // the grip where the opponent's fist is
+    if (withHands) g.userData.anim = animate(g, g.userData.knife, envMap);
+    return g;
+  };
+  const tools = { slab, beam, turned, bar, pin, engraving, shell, M };
+  return [
+    revolver, shotgun, knife(buildKnife, animateKarambit, -0.015),
+    build([0, 0.07, -0.69], (...a) => rifle(...a, tools)),
+    build([0, 0.088, -0.49], (...a) => eagle(...a, tools)),
+    build([0, 0.084, -0.68], (...a) => doubleBarrel(...a, tools, withHands)),
+    knife(buildButterfly, animateButterfly, 0),
+  ];
 }

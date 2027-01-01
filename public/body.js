@@ -1,6 +1,7 @@
 import * as THREE from './three.module.js';
 import { buildWeapons } from './weapons.js';
-import { buildSoldier, mergeParts, WRIST_IN_FIST, ANKLE, DIR, UPPER, FORE, THIGH, SHIN } from './foeparts.js';
+import { WEAPONS } from './shared.js';
+import { buildSoldier, soldierMaterial, mergeParts, WRIST_IN_FIST, ANKLE, DIR, UPPER, FORE, THIGH, SHIN } from './foeparts.js';
 import { createRagdoll, floorUnder, wallNear, HIP, SHOULDER, HEAD, ELBOW, WRIST, KNEE, ANKLE as ANKLES, TOE } from './ragdoll.js';
 
 // Moves the opponent. All it knows is where the player is and looks, and a few flags; the rest is worked out here.
@@ -87,11 +88,16 @@ const JAB = { chest: [0, 0.4, -0.75, -0.6, 0], hips: [0, 0.15, -0.35, -0.3, 0], 
 
 // How each weapon is held. at: from the top of the chest. grip: where the right hand closes, with its tilt.
 // turn: how far the chest turns away from the aim. left: the supporting hand, relative to the weapon.
-// carry: where it goes on the run, with its rotation. kick: how hard it recoils into gun, body and shoulder.
+// carry: where it goes on the run, with its rotation. long: shot from the shoulder with both hands. kick: how hard it recoils into gun, body and shoulder.
+const KNIFE = { at: [0.2, 0.03, -0.36], scale: 1.6, grip: [0, -0.08, 0.012], tilt: 0.05, turn: 0.18, carry: [0.21, -0.04, -0.3], carryTurn: [0, 0, 0], kick: [0, 0, 0] };
 const HOLDS = [
   { at: [0.05, 0.06, -0.47], scale: 0.88, grip: [0, -0.105, 0.085], tilt: 0.3, turn: -0.12, left: [-0.022, -0.125, 0.052], leftTurn: [0.35, -0.75, 0], carry: [0.2, -0.17, -0.25], carryTurn: [0.18, 0.1, 0], kick: [17, 0.12, 0.1] },
-  { at: [0.12, -0.02, -0.52], scale: 1, grip: [0, -0.062, 0.175], tilt: 0.45, turn: -0.62, left: [-0.004, 0.012, -0.43], leftTurn: [1.15, 0, -0.3], carry: [0.06, -0.1, -0.37], carryTurn: [0.62, 0.85, -0.25], kick: [21, 0.3, 0.45] },
-  { at: [0.2, 0.03, -0.36], scale: 1.6, grip: [0, -0.08, 0.012], tilt: 0.05, turn: 0.18, carry: [0.21, -0.04, -0.3], carryTurn: [0, 0, 0], kick: [0, 0, 0] },
+  { long: true, at: [0.12, -0.02, -0.52], scale: 1, grip: [0, -0.062, 0.175], tilt: 0.45, turn: -0.62, left: [-0.004, 0.012, -0.43], leftTurn: [1.15, 0, -0.3], carry: [0.06, -0.1, -0.37], carryTurn: [0.62, 0.85, -0.25], kick: [21, 0.3, 0.45] },
+  KNIFE,
+  { long: true, at: [0.12, 0, -0.5], scale: 1, grip: [0, -0.107, 0.175], tilt: 0.45, turn: -0.55, left: [-0.004, 0.04, -0.34], leftTurn: [1.15, 0, -0.3], carry: [0.06, -0.06, -0.37], carryTurn: [0.55, 0.8, -0.25], kick: [7, 0.1, 0.14] },
+  { at: [0.05, 0.06, -0.47], scale: 0.88, grip: [0, -0.1, 0.085], tilt: 0.3, turn: -0.12, left: [-0.022, -0.12, 0.052], leftTurn: [0.35, -0.75, 0], carry: [0.2, -0.17, -0.25], carryTurn: [0.18, 0.1, 0], kick: [21, 0.17, 0.14] },
+  { long: true, at: [0.12, -0.02, -0.5], scale: 1, grip: [0, -0.062, 0.175], tilt: 0.45, turn: -0.6, left: [-0.004, 0.043, -0.3], leftTurn: [1.15, 0, -0.3], carry: [0.06, -0.1, -0.35], carryTurn: [0.62, 0.85, -0.25], kick: [21, 0.3, 0.45] },
+  { ...KNIFE, scale: 1.5, grip: [0, -0.055, 0] },
 ].map((h) => ({ ...h, at: new THREE.Vector3(...h.at), grip: new THREE.Vector3(...h.grip), carry: new THREE.Vector3(...h.carry), left: h.left && new THREE.Vector3(...h.left),
   leftTurn: h.left && new THREE.Quaternion().setFromEuler(new THREE.Euler(...h.leftTurn, 'YXZ')) }));
 const JAB_TURN = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.1, -1.2, 'YXZ')), JAB_AT = new THREE.Vector3(-0.1, 0.24, -0.95);
@@ -110,20 +116,48 @@ function mixFoot(k, hip, fx, fz, side, out, up, forward, heel) {
   foot.toe *= 1 - k;
 }
 
-// The second argument used to be the picture of a halo, which is gone.
-export function createFoe(scene, _, envMap) {
-  const root = new THREE.Group();
-  const { mesh, bones, joints, uniforms } = buildSoldier(envMap);
+// Everything a body consists of, standing at rest: { root, mesh, bones, joints, uniforms, hold, guns }
+function build(envMap) {
+  const root = new THREE.Group(), { mesh, ...rest } = buildSoldier(envMap);
   root.add(mesh);
-  const hold = new THREE.Group(), guns = buildWeapons(hold, envMap, false), { pump } = guns[1].userData, { drum } = guns[0].userData;
+  const hold = new THREE.Group(), guns = buildWeapons(hold, envMap, false), { pump } = guns[1].userData, { drum } = guns[0].userData, { barrels } = guns[5].userData;
   guns.forEach((g, i) => {
-    mergeParts(g, [pump, drum]);
+    mergeParts(g, [pump, drum, barrels]);
     g.scale.setScalar(HOLDS[i].scale);
+    if (WEAPONS[i].range) g.rotation.y = 1.2; // the blade shows its side to whoever the opponent faces
   });
-  guns[2].rotation.y = 1.2; // the blade shows its side to whoever the opponent faces
   root.add(hold);
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = false; // the arena's shadow map is drawn once, without anybody in it
+    o.receiveShadow = true;
+    if (!o.material.transparent) o.layers.enable(1); // for the shadow in view.js
+  });
   root.visible = false;
-  scene.add(root);
+  return { root, mesh, hold, guns, ...rest };
+}
+// A second body with its own bones and colours. Geometry, pictures and shaders are shared.
+function copy(body) {
+  const twin = new Map(), data = new Map();
+  body.root.traverse((o) => { data.set(o, o.userData); o.userData = {}; }); // clone() would turn the parts named in there into text
+  const root = body.root.clone();
+  const pair = (a, b) => { twin.set(a, b); a.children.forEach((c, i) => pair(c, b.children[i])); };
+  pair(body.root, root);
+  const now = (o) => twin.get(o) ?? o, all = (list) => Object.fromEntries(Object.entries(list).map(([k, v]) => [k, now(v)]));
+  for (const [o, was] of data) { o.userData = was; now(o).userData = all(was); }
+  const mesh = now(body.mesh), { material, uniforms } = soldierMaterial(body.mesh.material.envMap, body.uniforms.detail.value);
+  mesh.material = material;
+  mesh.bind(new THREE.Skeleton(body.mesh.skeleton.bones.map(now), body.mesh.skeleton.boneInverses), body.mesh.bindMatrix);
+  return { root, mesh, hold: now(body.hold), guns: body.guns.map(now), bones: all(body.bones), joints: body.joints, uniforms };
+}
+export function createFoes(scene, envMap, count) {
+  const first = build(envMap), bodies = [first];
+  while (bodies.length < count) bodies.push(copy(first));
+  return bodies.map((body) => { scene.add(body.root); return animate(body); });
+}
+
+function animate({ root, mesh, bones, joints, uniforms, hold, guns }) {
+  const { pump } = guns[1].userData, { drum } = guns[0].userData, { barrels } = guns[5].userData;
 
   const offset = (child, parent) => new THREE.Vector3(...joints[child].from.map((v, i) => v - joints[parent].from[i]));
   const spineOff = offset('spine', 'hips'), chestOff = offset('chest', 'spine');
@@ -157,8 +191,8 @@ export function createFoe(scene, _, envMap) {
   let clock = 0, vx = 0, vy = 0, vz = 0, slowAhead = 0, slowAside = 0, slowUp = 0, fall = 0, lastYaw = 0, spin = 0;
   let slide = 0, dash = 0, air = 0, slam = 0, ride = 0, kick = 0, thump = 0, sink = 0, flying = false, airTime = 0, wallSeen = 9, wallGap = 1;
   let moving = 0, phase = 0, hipYaw = 0, travel = 0, lead = 0;
-  let cut = 1, cutKind = 0, jabbing = false, weapon = 0, held = 0, swap = 1, stance = 0, sinceShot = 9, alert = 0, drumTurn = 0, drumGoal = 0;
-  let dead = 0, deadFor = 0, sparkFor = 0;
+  let cut = 1, cutKind = 0, jabbing = false, weapon = 0, held = 0, swap = 1, stance = 0, sinceShot = 9, loading = false, alert = 0, drumTurn = 0, drumGoal = 0;
+  let dead = 0, deadFor = 0, sparkFor = 0, late = 0;
 
   // Standing feet stay where they are in the world. They take a step when the body has turned or moved away.
   function stand(l, i, foe, s, c, dt, jumped) {
@@ -180,7 +214,13 @@ export function createFoe(scene, _, envMap) {
     l.standYaw = l.fromYaw + angle(yaw - l.fromYaw) * t;
   }
 
-  function update(foe, dt, time, spark) {
+  // seen: false while out of the picture. Then it costs next to nothing, but keeps enough of its motion to come back mid-stride.
+  function update(foe, dt, time, spark, seen = true) {
+    mesh.visible = hold.visible = seen || !foe;
+    late += dt;
+    if (foe && !seen && late < 0.1) return;
+    dt = late;
+    late = 0;
     if (!foe) {
       if (dead && root.visible) corpse(dt, spark);
       else root.visible = false;
@@ -275,7 +315,9 @@ export function createFoe(scene, _, envMap) {
     sinceShot += dt;
     alert += ((sinceShot < 1.1 || cut < 1 ? 1 : 0) - alert) * ease(sinceShot < 1.1 ? 40 : 6);
     const carry = max(run * smooth(0.35, 0.8, ahead / max(speed, 0.1)), dash * 0.6, slam) * (1 - alert) * (1 - ride * 0.5);
-    const racking = smooth(0.2, 0.32, sinceShot) - smooth(0.36, 0.52, sinceShot); // the shotgun's pump
+    const racking = held === 1 ? smooth(0.2, 0.32, sinceShot) - smooth(0.36, 0.52, sinceShot) : 0; // the shotgun's pump
+    const broken = held === 5 && loading ? smooth(0.22, 0.42, sinceShot) - smooth(1.28, 1.44, sinceShot) : 0, fetching = broken * smooth(0.42, 0.66, sinceShot); // the double barrel
+    barrels.rotation.x = -0.58 * broken;
     pump.position.z = 0.095 * racking;
     drumTurn += (drumGoal - drumTurn) * ease(20);
     drum.rotation.z = drumTurn;
@@ -398,9 +440,9 @@ export function createFoe(scene, _, envMap) {
 
     // ---------- weapon ----------
     const drag = lag.to(clamp(-vy * 0.012, -0.17, 0.17), dt), jog = sin(phase * PI * 4) * 0.014 * run;
-    const knife = held === 2 ? 1 : 0; // its blade points down and out, across the body
-    const pumpArm = held === 1 ? 0.25 : knife ? 1 : carry; // the right arm swings freely when it does not aim
-    turn(hold.quaternion, foe.pitch + recoilNow * 0.55 - away * 1.0 + jog + racking * 0.06, behind * 0.4 + cutCurve(slashing, CUT.yaw), cutCurve(slashing, CUT.roll) + r * 0.5 + 0.55 * knife);
+    const knife = WEAPONS[held].range ? 1 : 0; // its blade points down and out, across the body
+    const pumpArm = grip.long ? 0.25 : knife ? 1 : carry; // the right arm swings freely when it does not aim
+    turn(hold.quaternion, foe.pitch + recoilNow * 0.55 - away * 1.0 + jog + racking * 0.06 + broken * 0.25, behind * 0.4 + cutCurve(slashing, CUT.yaw), cutCurve(slashing, CUT.roll) + r * 0.5 + 0.55 * knife);
     if (carry > 0.001) {
       turn(qa, grip.carryTurn[0] - swing * 0.22 * pumpArm, grip.carryTurn[1] - swing * 0.12, grip.carryTurn[2]);
       hold.quaternion.slerp(qa, carry);
@@ -410,10 +452,10 @@ export function createFoe(scene, _, envMap) {
     hold.position.x += cutCurve(slashing, CUT.x) - swing * 0.03;
     hold.position.y += cutCurve(slashing, CUT.y) + drag * 0.75 - bounce * 0.014 - away * 0.34 + breath * 0.004 + heavy * 0.12 - swing * 0.07 * pumpArm + recoilNow * 0.06;
     hold.position.z += cutCurve(slashing, CUT.z) + recoilNow * 0.11 + swing * 0.17 * pumpArm + away * 0.1;
-    for (let i = 0; i < 3; i++) guns[i].visible = i === held;
+    for (let i = 0; i < guns.length; i++) guns[i].visible = i === held;
 
     // ---------- arms ----------
-    const busy = max(slide, slam, smooth(0, 0.4, thump), away, held === 0 ? max(carry, air * 0.85, dash) : 0); // the left hand lets go
+    const busy = max(slide, slam, smooth(0, 0.4, thump), away, fetching, !grip.long ? max(carry, air * 0.85, dash) : 0); // the left hand lets go
     for (let i = 0; i < 2; i++) {
       const l = arms[i], hand = l.hand;
       if (!i) { // closed around the grip
@@ -437,7 +479,7 @@ export function createFoe(scene, _, envMap) {
         hand.quaternion.copy(freeQ);
         if (grip.left && busy < 0.999) {
           wanted.copy(grip.left);
-          if (held === 1) wanted.z += 0.095 * racking;
+          wanted.z += 0.095 * racking;
           hand.position.lerp(wanted.multiplyScalar(grip.scale).applyQuaternion(hold.quaternion).add(hold.position), 1 - busy);
           hand.quaternion.slerp(qb.copy(hold.quaternion).multiply(grip.leftTurn), 1 - busy);
         }
@@ -457,7 +499,7 @@ export function createFoe(scene, _, envMap) {
       wanted.setLength(clamp(wanted.length() - 0.38, 0, 0.16) * 0.3);
       start.add(wanted);
       l.girdle.position.copy(l.girdleOff).add(wanted.applyQuaternion(inverse.copy(chestQ).invert()));
-      pole.set(l.side * (held === 1 && !i ? 1 : 0.6), -1, 0.45 + 0.6 * run);
+      pole.set(l.side * (grip.long && !i ? 1 : 0.6), -1, 0.45 + 0.6 * run);
       wanted.copy(l.wrist);
       solve(l, start, l.wrist, pole, chestQ, limbQ);
       wanted.subVectors(l.wrist, wanted); // out of reach: hand and weapon come closer
@@ -591,7 +633,6 @@ export function createFoe(scene, _, envMap) {
     uniforms.flash.value *= Math.exp(-9 * dt);
     const gone = (deadFor - dead) / FADE_TIME;
     uniforms.gone.value = max(0, gone);
-    mesh.castShadow = gone < 0.4;
     if (gone > 0) hold.scale.setScalar(max(0.001, 1 - gone));
     if (gone >= 1) root.visible = false;
   }
@@ -600,13 +641,13 @@ export function createFoe(scene, _, envMap) {
     dead = 0;
     root.visible = false; // the next frame starts from a clean stand
     uniforms.gone.value = uniforms.flash.value = 0;
-    mesh.castShadow = true;
     hold.scale.setScalar(1);
     for (const p of [leanF, leanS, squash, recoil, lag, aimLag, hurtF, hurtS, hurtT, headLag]) p.x = p.v = 0;
     cut = swap = 1; kick = thump = slam = ride = 0; sinceShot = 9;
   }
 
   return {
+    root, look, pose: null, colour: undefined,
     setLook(next) {
       Object.assign(look, next);
       uniforms.paint.value.set(next.armour).multiplyScalar(next.pale ? 0.9 : 0.46);
@@ -614,8 +655,10 @@ export function createFoe(scene, _, envMap) {
       uniforms.glow.value.set(next.foe);
     },
     update,
-    slash() { cut = 0; jabbing = weapon !== 2; cutKind = 1 - cutKind; }, // without the knife out it is a punch
-    recoil() {
+    slash() { cut = 0; jabbing = !WEAPONS[weapon].range; cutKind = 1 - cutKind; }, // without the knife out it is a punch
+    // empty: the double barrel is loaded again
+    recoil(empty) {
+      loading = empty;
       recoil.v += HOLDS[held].kick[0];
       sinceShot = 0;
       if (held === 0) drumGoal += PI / 3;

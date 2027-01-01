@@ -12,4 +12,4 @@ sky_foundry (belfast_sunset_puresky): Dimitrios Savva, Greg Zaal, Jarod Guest
 sky_city (rooftop_night): Greg Zaal
 sky_ice (table_mountain_1_puresky): Greg Zaal, Jarod Guest
 
-light0 to light3 are made by tools/bake.mjs.
+light0 to light4 are made by tools/bake.mjs.

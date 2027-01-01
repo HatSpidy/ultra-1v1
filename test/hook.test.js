@@ -37,14 +37,14 @@ test('a jump leaps off the hook, and the next throw has to wait', () => {
 test('wild use of the hook never leaves the arena or breaks the numbers', () => {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  MAPS.forEach((_, map) => {
+  MAPS.forEach(({ half }, map) => {
     setMap(map);
     const p = grounded();
     for (let i = 0; i < 24000; i++) {
       const yaw = rnd() * 7, pitch = rnd() * 2.4 - 1, d = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)], eye = [p.x, p.y + p.h - 0.2, p.z];
       const { dist } = shootRay(eye, d, null), dir = Math.floor(i / 60);
       step(p, { f: dir % 3 - 1, r: dir % 2, yaw: dir, jump: rnd() < 0.01, dash: rnd() < 0.005, slide: rnd() < 0.005, slideHeld: dir % 4 === 0, hook: rnd() < 0.05 && dist < M.HOOK_RANGE ? eye.map((e, k) => e + d[k] * dist) : null, hookHeld: rnd() < 0.995 }, DT);
-      assert.ok([p.x, p.y, p.z, p.vx, p.vy, p.vz].every(Number.isFinite) && Math.abs(p.x) < 33 && Math.abs(p.z) < 33 && p.y > -0.01, `map ${map} step ${i} ${p.x} ${p.y} ${p.z}`);
+      assert.ok([p.x, p.y, p.z, p.vx, p.vy, p.vz].every(Number.isFinite) && Math.abs(p.x) < half + 1 && Math.abs(p.z) < half + 1 && p.y > -0.01, `map ${map} step ${i} ${p.x} ${p.y} ${p.z}`);
     }
   });
   setMap(0);

@@ -26,7 +26,7 @@ function skyLight(scene) {
     const u = Math.atan2(d[2], d[0]) / (2 * Math.PI) + 0.5 + sky.turn / (2 * Math.PI);
     const from = sky.from ?? 0, e = from + (1 - from) * (Math.asin(Math.min(1, d[1])) / (Math.PI / 2)) ** sky.lift;
     const x = Math.floor((u - Math.floor(u)) * W) % W, y = Math.min(H - 1, Math.floor((1 - e) * H)), i = (y * W + x) * 3;
-    return [0, 1, 2].map((k) => linear(raw[i + k] / 255) * 4 * sky.power);
+    return [0, 1, 2].map((k) => linear(raw[i + k] / 255) * 4 * sky.power * (sky.tint?.[k] ?? 1));
   };
 }
 

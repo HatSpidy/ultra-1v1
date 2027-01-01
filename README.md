@@ -1,6 +1,6 @@
 # ultra-1v1
 
-A fast 1v1 arena shooter for the browser: slides, slams, wall jumps, coin ricochets and a karambit. First to 10 kills wins. There is also a bot to practise against.
+A fast 1v1 arena shooter for the browser: slides, slams, wall jumps, coin ricochets and a karambit. First to 10 kills wins. "Play with anyone" is a free-for-all for up to 5 players, and there is a bot to practise against.
 
 ## Put it online
 

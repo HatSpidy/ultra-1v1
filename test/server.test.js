@@ -4,6 +4,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import { start } from '../server.js';
+import { WEAPONS, validLoadout } from '../public/shared.js';
 
 const TIMEOUT = 4000; // longer than the 1.5 s respawn
 
@@ -432,7 +433,7 @@ test('a ricochet deals 50, and 15 more for each further coin, never a full 100',
     await place(a, b, at(-20), at(20));
     const ids = Array.from({ length: n }, (_, i) => i);
     for (const i of ids) act(a, 'coin', coin(i, -20));
-    for (const i of ids) assert.deepEqual(await b.next('coin'), { t: 'coin', ...coin(i, -20), skipped: [] });
+    for (const i of ids) assert.deepEqual(await b.next('coin'), { t: 'coin', id: 0, ...coin(i, -20), skipped: [] });
     bank(a, ids);
     assert.deepEqual((await b.next('shot')).coins, ids);
     const hit = await b.next('hit');
@@ -530,4 +531,101 @@ test("the sender's clock is passed on with a state, anything else in its place i
     a.send({ t: 's', s: at(1), c });
     assert.ok(!('c' in await b.next('s')));
   }
+});
+
+test('over the network: three strangers see each other, and who was hit', async (t) => {
+  const port = await serve(t), p = [];
+  for (let i = 0; i < 3; i++) { p.push(connect(port, 'any')); assert.equal((await p[i].next('hello')).id, i); }
+  for (const q of p) while ((await q.next('players')).n < 3);
+  p[0].state(at(-20)); p[1].state(at(20));
+  const seen = [await p[2].next('s'), await p[2].next('s')];
+  assert.deepEqual(seen.map((m) => m.id).sort(), [0, 1]);
+  p[2].state(at(0, 20));
+  await p[1].next('s');
+  p[1].send({ t: 'shoot', w: 0, ends: [[0, 0, 0]], hits: 1, on: 0 });
+  for (const q of p) { const hit = await q.next('hit'); assert.deepEqual([hit.by, hit.on], [1, 0]); }
+  p[1].ws.close();
+  for (const q of [p[0], p[2]]) assert.equal((await q.next('gone')).id, 1);
+});
+
+const MINE = [3, 5, 6];
+async function armed(t) { // a has chosen other weapons and carries them
+  const { port, a, b, idA, idB } = await duel(t);
+  a.send({ t: 'loadout', w: MINE });
+  assert.deepEqual((({ id, w }) => ({ id, w }))(await b.next('loadout')), { id: idA, w: MINE });
+  await place(a, b, at(0, 0), at(0, 2));
+  return { port, a, b, idA, idB };
+}
+
+// How many shots of a got through to b since the last time. Everything a sent before has arrived then.
+async function shots(a, b) {
+  a.state(at(0, 0));
+  return (await b.next('s')).skipped.filter((type) => type === 'shot').length;
+}
+
+test('a loadout has two different guns and a knife', () => {
+  for (const w of [[0, 1, 2], [3, 4, 6], [5, 0, 2]]) assert.ok(validLoadout(w), `${w}`);
+  for (const w of [null, [0, 1], [0, 0, 2], [0, 1, 3], [2, 0, 1], [0, 7, 2], [0, 1.5, 2], [0, '1', 2], [0, 1, 2, 3]]) assert.ok(!validLoadout(w), `${w}`);
+});
+
+test('only the weapons of the own loadout can hit, and a bad loadout is ignored', async (t) => {
+  const { a, b, idB } = await armed(t);
+  a.send({ t: 'loadout', w: [0, 0, 2] });
+  a.shoot(1, 0); // the revolver stayed at home
+  a.shoot(1, 3);
+  const hit = await b.next('hit');
+  assert.equal(hit.hp[idB], 100 - WEAPONS[3].dmg);
+});
+
+test('a loadout changed in a fight counts from the next spawn', async (t) => {
+  const pass = clock(t);
+  const { a, b, idA, idB } = await armed(t);
+  a.send({ t: 'loadout', w: [4, 1, 2] });
+  a.shoot(1, 4);
+  a.shoot(1, 3);
+  const hit = await b.next('hit');
+  assert.equal(hit.hp[idB], 100 - WEAPONS[3].dmg);
+  assert.ok(!hit.skipped.includes('loadout'));
+  await a.next('hit');
+  for (let i = 0; i < 2; i++) { b.shoot(2); await a.next('hit'); pass(1000); }
+  await a.next('die');
+  assert.deepEqual((await b.next('loadout')).w, [4, 1, 2]);
+  assert.equal((await b.next('spawn')).id, idA);
+});
+
+test('an automatic rifle keeps its rate and no more', async (t) => {
+  const pass = clock(t);
+  const { a, b } = await armed(t);
+  let through = 0;
+  for (let i = 0; i < 20; i++) { a.shoot(0, 3); a.shoot(0, 3); through += await shots(a, b); pass(100); }
+  assert.ok(through >= 20 && through <= 23, `${through} of 40 shots in 2 s`); // 250 ms may come early
+});
+
+test('the double barrel fires twice, then has to load', async (t) => {
+  const pass = clock(t);
+  const { a, b } = await armed(t);
+  const fire = async (wait) => { a.shoot(0, 5); const n = await shots(a, b); pass(wait); return n; };
+  assert.deepEqual([await fire(250), await fire(250), await fire(1000), await fire(450)], [1, 1, 0, 0]);
+  assert.deepEqual([await fire(250), await fire(250), await fire(0)], [1, 1, 0]);
+});
+
+test('strangers always carry the same weapons', async (t) => {
+  const port = await serve(t), a = connect(port, 'any'), b = connect(port, 'any');
+  await a.next('spawn'); await b.next('spawn');
+  a.send({ t: 'loadout', w: MINE });
+  await place(a, b, at(0, 0), at(0, 2));
+  a.shoot(0, 3);
+  a.shoot(0, 0);
+  const shot = await b.next('shot');
+  assert.equal(shot.w, 0);
+  assert.ok(!shot.skipped.includes('loadout'));
+});
+
+test('coins need a gun that shoots them', async (t) => {
+  const { a, b } = await armed(t);
+  const coin = { t: 'coin', i: 1, p: [0, 1.5, 0], v: [0, 5, 0] };
+  const holding = (w) => a.state([...at(0, 0).slice(0, 8), w]);
+  holding(3); a.send(coin);
+  holding(4); a.send({ ...coin, i: 2 });
+  assert.equal((await b.next('coin')).i, 2);
 });

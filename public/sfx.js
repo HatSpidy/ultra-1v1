@@ -101,15 +101,49 @@ const RECIPES = {
   rackBack: [0.16, 2, (b) => { hiss(b, { gain: 0.24, rise: 0.02, fall: 0.03, lo: [1400, 2200], hi: [5200, 7000], sweep: 0.05 }); clack(b, 0.02, 0.8, 1250, 0.016); clack(b, 0.034, 0.35, 2300); }],
   rackForward: [0.18, 2, (b) => { clack(b, 0.018, 1, 980, 0.02); clack(b, 0.03, 0.4, 1900); }],
   cock: [0.1, 3, (b) => { clack(b, 0, 0.45, 3100, 0.012); clack(b, 0.028, 1, 2100, 0.02); }],
-  foeShot: [1, 3, (b) => { // the same guns from the front
-    hiss(b, { gain: 2, fall: 0.006 });
-    hiss(b, { gain: 3.4, fall: 0.045, hi: [6000, 800], lo: [190, 130] });
-    hiss(b, { gain: 4, fall: 0.06, hi: [700, 350], lo: [120, 90] });
-    thump(b, { gain: 0.7, from: 330, to: 82, bend: 0.016, fall: 0.06, drive: 2 });
+  shot3: [0.6, 4, (b) => { // assault rifle: short and hard, and the bolt runs under it
+    hiss(b, { gain: 2.6, fall: 0.0035 });
+    hiss(b, { gain: 3, fall: 0.022, hi: [8500, 1700], lo: [300, 220] });
+    hiss(b, { gain: 2.6, fall: 0.032, hi: [1200, 520], lo: [180, 130] });
+    thump(b, { gain: 0.5, from: 360, to: 118, bend: 0.01, fall: 0.03, drive: 2 });
     squash(b, 1.5);
-    hiss(b, { at: 0.005, gain: 0.8, fall: 0.2, hi: [3000, 350], lo: [140, 90], sweep: 0.5 });
-    echo(b, [[0.082, 0.24, 0.16], [0.158, 0.16, 0.1]]);
+    hiss(b, { at: 0.004, gain: 0.45, fall: 0.09, hi: [4200, 600], lo: [240, 150], sweep: 0.25 });
+    echo(b, [[0.057, 0.13, 0.22], [0.121, 0.08, 0.12]]);
+    clack(b, 0.028, 0.09, 2100);
+    clack(b, 0.062, 0.12, 1700);
   }],
+  shot4: [1.1, 3, (b) => { // Desert Eagle: a sharp crack on top of a cannon, then the slide comes home
+    hiss(b, { gain: 2.8, fall: 0.005 });
+    hiss(b, { gain: 3.2, fall: 0.042, hi: [7800, 1000], lo: [200, 130] });
+    hiss(b, { gain: 4.6, fall: 0.066, hi: [800, 340], lo: [120, 85] });
+    thump(b, { gain: 1, from: 380, to: 76, bend: 0.018, fall: 0.07, drive: 2.5 });
+    squash(b, 1.6);
+    hiss(b, { at: 0.005, gain: 0.8, fall: 0.19, hi: [3200, 360], lo: [150, 95], sweep: 0.5 });
+    echo(b, [[0.067, 0.18, 0.2], [0.129, 0.13, 0.12], [0.221, 0.08, 0.07]]);
+    clack(b, 0.05, 0.09, 1900);
+    clack(b, 0.12, 0.13, 1350, 0.018);
+  }],
+  shot5: [1.3, 3, (b) => { // double barrel: short barrels, more bark and more bottom
+    hiss(b, { gain: 2.8, fall: 0.01 });
+    hiss(b, { gain: 3.6, fall: 0.048, hi: [6400, 800], lo: [170, 100] });
+    hiss(b, { gain: 5.4, fall: 0.09, hi: [520, 210], lo: [75, 55] });
+    thump(b, { gain: 1.3, from: 230, to: 52, bend: 0.026, fall: 0.11, drive: 3 });
+    squash(b, 1.7);
+    hiss(b, { at: 0.006, gain: 1, fall: 0.26, hi: [2100, 220], lo: [95, 70], sweep: 0.6 });
+    echo(b, [[0.079, 0.2, 0.15], [0.153, 0.15, 0.09], [0.263, 0.1, 0.06]]);
+  }],
+  slideBack: [0.14, 2, (b) => { hiss(b, { gain: 0.2, rise: 0.018, fall: 0.022, lo: [1800, 2600], hi: [6000, 8000], sweep: 0.04 }); clack(b, 0.034, 0.8, 1750, 0.014); }],
+  slideForward: [0.15, 2, (b) => { clack(b, 0.006, 1, 1300, 0.018); clack(b, 0.018, 0.45, 2500, 0.014); }],
+  magOut: [0.2, 2, (b) => { clack(b, 0, 0.5, 2700, 0.01); hiss(b, { at: 0.02, gain: 0.3, rise: 0.03, fall: 0.03, lo: [900, 1500], hi: [3800, 5200], sweep: 0.06 }); }],
+  magIn: [0.2, 2, (b) => { hiss(b, { gain: 0.28, rise: 0.03, fall: 0.02, lo: [1300, 900], hi: [5000, 3600], sweep: 0.05 }); clack(b, 0.06, 1, 1050, 0.016); clack(b, 0.074, 0.4, 2400); }],
+  breakOpen: [0.34, 2, (b) => { // latch, hinge, and the ejectors kick
+    clack(b, 0, 0.55, 2300, 0.014);
+    hiss(b, { at: 0.02, gain: 0.2, rise: 0.04, fall: 0.04, lo: [700, 1100], hi: [2600, 3800], sweep: 0.08 });
+    clack(b, 0.115, 1, 820, 0.026);
+    clack(b, 0.13, 0.4, 2900);
+  }],
+  shellsIn: [0.3, 3, (b) => { for (const at of [0, 0.05]) { hiss(b, { at, gain: 0.3, rise: 0.012, fall: 0.016, lo: [500, 800], hi: [2600, 3400] }); thump(b, { at: at + 0.03, gain: 0.5, from: 420, to: 260, bend: 0.006, fall: 0.014 }); clack(b, at + 0.034, 0.3, 2100); } }],
+  snapShut: [0.26, 2, (b) => { clack(b, 0, 1, 720, 0.028); clack(b, 0.012, 0.6, 1650, 0.02); clack(b, 0.05, 0.3, 2800); }],
   empty: [0.09, 1, (b) => clack(b, 0, 1, 2600)],
   swap: [0.24, 2, (b) => { hiss(b, { gain: 0.3, rise: 0.05, fall: 0.03, lo: [700, 1500], hi: [3000, 5000] }); clack(b, 0.12, 0.7, 1700); }],
   casing: [0.5, 4, (b) => { // brass on stone: three quick hops
@@ -130,6 +164,9 @@ const RECIPES = {
   slash: [0.36, 3, (b) => { whoosh(b, { gain: 1, long: 0.24, from: 500, peak: 1900 }); ring(b, { at: 0.07, gain: 0.03, base: 4300, parts: [1, 1.51, 2.2], fall: 0.1, rise: 0.02 }); }],
   spin: [0.17, 3, (b) => { whoosh(b, { gain: 0.55, long: 0.12, from: 1500, peak: 4200 }); clack(b, 0.088, 0.24, 3400, 0.018); }],
   flick: [0.13, 3, (b) => { clack(b, 0, 0.55, 3900, 0.02); clack(b, 0.031, 1, 2700, 0.028); }],
+  // a butterfly knife: a handle swings by, and claps against the other one
+  whirl: [0.15, 3, (b) => { whoosh(b, { gain: 0.6, long: 0.12, from: 1100, peak: 3300 }); ring(b, { at: 0.03, gain: 0.02, base: 5200, parts: [1, 1.43], fall: 0.05, rise: 0.02 }); }],
+  clap: [0.16, 5, (b) => { clack(b, 0, 1, 2500 + rnd(250), 0.022); clack(b, 0.011 + random() * 0.006, 0.4, 3700); ring(b, { gain: 0.14, base: 4700 + rnd(300), parts: [1, 1.37, 1.9], fall: 0.04 }); }],
   hook: [0.4, 3, (b) => { clack(b, 0, 0.7, 2300, 0.02); whoosh(b, { gain: 0.8, long: 0.2, from: 700, peak: 2600 }); clack(b, 0.11, 1, 1500, 0.03); ring(b, { at: 0.11, gain: 0.16, base: 1900, parts: [1, 1.47, 2.3], fall: 0.05 }); }],
   unhook: [0.2, 2, (b) => { whoosh(b, { gain: 0.5, long: 0.12, from: 1800, peak: 700 }); clack(b, 0.05, 0.6, 2600, 0.02); }],
   stab: [0.42, 3, (b) => { // the blade goes in
@@ -215,12 +252,12 @@ const RECIPES = {
 };
 // how loud each one peaks (the rest of the game is mixed against a gunshot at 1), and how much room it gets
 const LEVEL = {
-  shot0: 0.86, shot1: 1, rack: 0.34, rackBack: 0.3, rackForward: 0.34, cock: 0.18, foeShot: 0.95, empty: 0.2, swap: 0.2, casing: 0.13, shell: 0.15, impact: 0.5, slash: 0.34, spin: 0.14, flick: 0.17,
+  shot0: 0.86, shot1: 1, rack: 0.34, rackBack: 0.3, rackForward: 0.34, cock: 0.18, shot3: 0.62, shot4: 0.95, shot5: 1.05, slideBack: 0.24, slideForward: 0.28, magOut: 0.2, magIn: 0.3, breakOpen: 0.34, shellsIn: 0.26, snapShut: 0.38, empty: 0.2, swap: 0.2, casing: 0.13, shell: 0.15, impact: 0.5, slash: 0.34, spin: 0.14, flick: 0.17, whirl: 0.1, clap: 0.19,
   hook: 0.34, unhook: 0.14, stab: 0.72, hit: 0.62, head: 0.7, hurt: 0.7, punch: 0.4, punchHit: 0.85, parry: 0.9, coin: 0.2, ricochet: 0.36, dash: 0.42, slide: 0.36,
   jump: 0.28, wallJump: 0.36, land: 0.42, step: 0.2, slamStart: 0.36, slamLand: 0.95, wave: 0.7, kill: 0.8, die: 0.8, win: 0.6, rank: 0.2,
 };
-const ROOM = { shot0: 0.34, shot1: 0.4, foeShot: 0.45, slamLand: 0.35, wave: 0.3, parry: 0.4, ricochet: 0.4, kill: 0.3, impact: 0.3, coin: 0.25, win: 0.4, die: 0.4, casing: 0.3 };
-const REACH = { foeShot: 16, wave: 12, slamLand: 12, ricochet: 10 }; // metres that cost half the loudness, 6 for the rest
+const ROOM = { shot0: 0.34, shot1: 0.4, shot3: 0.3, shot4: 0.38, shot5: 0.42, slamLand: 0.35, wave: 0.3, parry: 0.4, ricochet: 0.4, kill: 0.3, impact: 0.3, coin: 0.25, win: 0.4, die: 0.4, casing: 0.3 };
+const REACH = { shot0: 16, shot1: 16, shot3: 15, shot4: 17, shot5: 17, wave: 12, slamLand: 12, ricochet: 10 }; // metres that cost half the loudness, 6 for the rest
 
 const bank = {};
 function bake(name) {
@@ -361,7 +398,7 @@ export function createMixer(ctx) {
 
 let mix, level = 0.5, hums;
 const stepAt = { x: 0, y: 0, z: 0, gain: 1, rate: 1 };
-const mine = { walked: 0 }, foe = { walked: 0, seen: false, x: 0, y: 0, z: 0, speed: 0, vy: 0, dash: 0, up: false };
+const mine = { walked: 0 }, foe = { walked: 0, seen: false, who: null, x: 0, y: 0, z: 0, speed: 0, vy: 0, dash: 0, up: false };
 // steps per second grow with speed: the same rhythm as the hands in viewmodel.js
 const pace = (speed) => (7.5 + 3.3 * min(1, speed / 15)) / Math.PI;
 const foePace = (speed) => 2 * speed / (1.35 + 0.27 * min(speed, 18)); // the legs in body.js: two steps per cycle
@@ -405,8 +442,9 @@ export const sfx = {
     const rush = min(1, max(0, hypot(cam.speed, cam.vy) - 17) / 45);
     hums.wind(0.5 * rush * rush + 0.12 * rush, 0.8 + rush * 0.8, null, 0.12);
   },
-  // Every frame: the opponent's feet, slide, dash and landing. f: { x, y, z, h, dash, slide } or null
-  foe(f, dt) {
+  // Every frame: the nearest opponent's feet, slide, dash and landing. f: { x, y, z, h, dash, slide } or null. who: anything that tells them apart
+  foe(f, dt, who) {
+    if (who !== foe.who) Object.assign(foe, { who, walked: 0, seen: false, speed: 0, vy: 0, up: false }); // a new one has not just moved here
     if (!mix || !f || dt <= 0) { foe.seen = false; hums?.foe(0, 1, null); return; }
     const vx = (f.x - foe.x) / dt, vy = (f.y - foe.y) / dt, vz = (f.z - foe.z) / dt, speed = hypot(vx, vz);
     if (foe.seen && speed < 90) {

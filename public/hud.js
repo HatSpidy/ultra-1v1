@@ -8,6 +8,7 @@ let lastStamina, lastSpeed, lastCoins, lastHook, messageTimer;
 
 const flash = (el, peak, ms) =>
   el.animate([{ opacity: calm.matches ? peak * 0.4 : peak }, { opacity: 0 }], ms);
+const css = (colour) => `#${colour.toString(16).padStart(6, '0')}`;
 const make = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
 $('coins').append(...Array.from({ length: COIN.max }, () => make('i')));
@@ -89,7 +90,21 @@ export const hud = {
     $('mine').textContent = mine;
     $('foe').textContent = foe;
   },
-  setWeapon(index) { $('weapon').textContent = WEAPONS[index].name; },
+  // for more than two: [{ name, colour, score, mine }], the best first. Without it the score above shows
+  setBoard(rows) {
+    $('score').hidden = !!rows;
+    $('board').hidden = !rows;
+    if (rows) $('board').replaceChildren(...rows.map(({ name, colour, score, mine }) => {
+      const li = make('li', mine ? 'mine' : '', name);
+      li.style.setProperty('--is', css(colour));
+      li.append(make('b', '', score));
+      return li;
+    }));
+  },
+  setWeapon(index) {
+    $('weapon').textContent = WEAPONS[index].name;
+    $('coins').style.visibility = WEAPONS[index].coins ? '' : 'hidden';
+  },
   setSpeed(mps) {
     const v = Math.round(mps);
     if (v === lastSpeed) return;
@@ -143,10 +158,10 @@ export const hud = {
   // dying takes most of it
   flowLost() { points *= 0.25; recent.length = 0; showFlow(); },
   onRank(f) { onRank = f; },
-  // one line in the top left: mine says who did it
-  feed(mine, how) {
-    const li = make('li', mine ? '' : 'them');
-    li.append(make('b', '', mine ? 'You' : 'Foe'), ` killed ${mine ? 'foe' : 'you'}${how ? `, ${how}` : ''}`);
+  // one line in the top left. by and on: { name, colour }
+  feed(by, on, how) {
+    const li = make('li'), name = ({ name, colour }, text = name) => { const b = make('b', '', text); b.style.color = css(colour); return b; };
+    li.append(name(by), ' killed ', name(on, /^(You|Foe)$/.test(on.name) ? on.name.toLowerCase() : on.name), how ? `, ${how}` : '');
     line($('feed'), li, 4, 5000);
   },
   message(text, ms) {

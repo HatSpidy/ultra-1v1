@@ -1,7 +1,7 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BOXES, COIN, M, MAPS, PUNCH, SPAWNS, clear, coinAt, coinLife, newPlayer, onFloor, refill, ricochet, rearm, setMap, shootRay, shove, slash, step, takeCoin,
+  BOXES, COIN, M, MAPS, PUNCH, SPAWNS, clear, coinAt, coinLife, newPlayer, onFloor, refill, ricochet, rearm, setMap, shootRay, shove, slash, spawnsOf, step, takeCoin,
 } from '../public/shared.js';
 
 const DT = 1 / 120;
@@ -146,7 +146,7 @@ for (const [i, map] of MAPS.entries()) {
   test(`${map.name}: boxes have size, spawns are free and have floor`, () => {
     setMap(i);
     for (const b of BOXES) assert.ok([0, 1, 2].every((a) => b.max[a] > b.min[a]), JSON.stringify(b));
-    for (const s of SPAWNS) {
+    for (const s of spawnsOf(i)) {
       const p = newPlayer(s);
       assert.equal(boxAt(p), undefined, JSON.stringify(s));
       act(p);
@@ -164,7 +164,7 @@ for (const [i, map] of MAPS.entries()) {
       return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
     };
     const seen = new Set();
-    for (const [s, spawn] of SPAWNS.entries()) {
+    for (const [s, spawn] of spawnsOf(i).entries()) {
       const p = newPlayer(spawn);
       let held = { f: 0, r: 0, yaw: 0, slideHeld: false };
       for (let n = 0; n < 20000; n++) {
@@ -175,7 +175,7 @@ for (const [i, map] of MAPS.entries()) {
         act(p, { ...held, jump: rnd() < 0.05, dash: rnd() < 0.02 }).forEach((e) => seen.add(e));
 
         const ok = Object.values(p).every((v) => typeof v !== 'number' || Number.isFinite(v)) &&
-          Math.abs(p.x) < 32 && Math.abs(p.z) < 32 && p.y >= 0 && p.y < 60 && !boxAt(p);
+          Math.abs(p.x) < map.half && Math.abs(p.z) < map.half && p.y >= 0 && p.y < 60 && !boxAt(p);
         if (!ok) assert.fail(`spawn ${s} step ${n}: ${JSON.stringify(p)} in ${JSON.stringify(boxAt(p))}`);
       }
     }
@@ -183,6 +183,51 @@ for (const [i, map] of MAPS.entries()) {
     assert.deepEqual([...seen].sort(), ['dash', 'jump', 'land', 'slamLand', 'slamStart', 'slide', 'step', 'wallJump']);
   });
 }
+
+test('the open arena: eight spawns apart, out of sight of each other and facing the middle', () => {
+  const spawns = spawnsOf(4), eye = (s) => [s.x, s.y + 1.6, s.z];
+  setMap(4);
+  assert.equal(spawns.length, 8);
+  spawns.forEach((a, i) => {
+    assert.ok(-Math.sin(a.yaw) * a.x - Math.cos(a.yaw) * a.z < 0);
+    for (const b of spawns.slice(i + 1)) {
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 35);
+      assert.ok(!clear(eye(a), eye(b)), `${eye(a)} sees ${eye(b)}`);
+    }
+  });
+});
+
+test('the open arena: every ledge can be reached from the floor with jumps and wall jumps', () => {
+  setMap(4);
+  const near = (b, x, z) => [Math.max(b.min[0] + 0.6, Math.min(b.max[0] - 0.6, x)), Math.max(b.min[2] + 0.6, Math.min(b.max[2] - 0.6, z))];
+  // runs at a ledge, jumps, and jumps off every wall on the way
+  function climbs(from, to) {
+    const p = newPlayer(from), [x, z] = near(to, p.x, p.z);
+    for (let i = 0, last = 0; i < 480; i++) {
+      const dx = x - p.x, dz = z - p.z, jump = (p.ground && i > 30) || (p.wallT > 0 && p.vy < 3 && p.y < to.max[1] && i - last > 24);
+      if (jump) last = i;
+      act(p, { f: Math.hypot(dx, dz) > 0.3 ? 1 : 0, yaw: Math.atan2(-dx, -dz), jump });
+      if (p.ground && Math.abs(p.y - to.max[1]) < 0.05 && Math.abs(p.x - x) < 1.5 && Math.abs(p.z - z) < 1.5) return true;
+    }
+    return false;
+  }
+  // places to start from: the floor, then also every ledge that was reached
+  const starts = [];
+  const add = (x0, x1, z0, z1, y) => { for (let x = x0 + 1; x < x1; x += 2) for (let z = z0 + 1; z < z1; z += 2) if (!boxAt({ x, y, z, h: 1.8 })) starts.push({ x, y, z }); };
+  add(-46, 46, -46, 46, 0.01);
+  const covered = (b) => BOXES.some((o) => Math.abs(o.min[1] - b.max[1]) < 0.01 && [0, 2].every((k) => o.min[k] <= b.min[k] + 0.01 && o.max[k] >= b.max[k] - 0.01));
+  let todo = BOXES.filter((b) => b.min[1] >= 0 && b.max[1] < 50 && !covered(b));
+  for (let before = Infinity; todo.length && todo.length < before;) {
+    before = todo.length;
+    todo = todo.filter((b) => {
+      const close = starts.map((s) => { const [x, z] = near(b, s.x, s.z); return [Math.hypot(x - s.x, z - s.z), s]; }).filter(([d]) => d < 12).sort((a, c) => a[0] - c[0]).slice(0, 80);
+      if (!close.some(([, s]) => climbs(s, b))) return true;
+      add(b.min[0], b.max[0], b.min[2], b.max[2], b.max[1] + 0.01);
+      return false;
+    });
+  }
+  assert.deepEqual(todo, []);
+});
 
 test('a karambit slash needs reach, aim and a clear line, and counts double from behind', () => {
   setMap(0);
@@ -354,19 +399,19 @@ test('four coins are stored and one comes back every 2.5 s', () => {
 test('a ricochet needs a hit coin, chains nearest first, and needs a clear line to the target', () => {
   const foe = { x: -5, y: 0, z: -20, h: M.TALL }, eye = [-5, 1.6, 29], ahead = [0, 0, -1];
   const coin = (i, ...at) => ({ i, at });
-  assert.equal(ricochet(eye, ahead, [coin(1, -5, 4, 20)], foe), null, 'missed the coin');
-  const one = ricochet(eye, ahead, [coin(1, -5, 1.6, 20)], foe);
-  assert.deepEqual([one.used, one.hit, one.path.length], [[1], true, 2]);
-  const three = ricochet(eye, ahead, [coin(3, -5, 9, 10), coin(1, -5, 1.6, 20), coin(2, -5, 5, 18)], foe);
-  assert.deepEqual([three.used, three.hit, three.path.length], [[1, 2, 3], true, 4]);
+  assert.equal(ricochet(eye, ahead, [coin(1, -5, 4, 20)], [foe]), null, 'missed the coin');
+  const one = ricochet(eye, ahead, [coin(1, -5, 1.6, 20)], [foe]);
+  assert.deepEqual([one.used, one.hit, one.path.length], [[1], foe, 2]);
+  const three = ricochet(eye, ahead, [coin(3, -5, 9, 10), coin(1, -5, 1.6, 20), coin(2, -5, 5, 18)], [foe]);
+  assert.deepEqual([three.used, three.hit, three.path.length], [[1, 2, 3], foe, 4]);
   // behind the 5 m high centre box, seen only from a coin above it
   const hidden = { x: 0, y: 0, z: -12, h: M.TALL }, from = [0, 1.6, 20];
-  const low = ricochet(from, ahead, [coin(1, 0, 1.6, 15)], hidden);
-  assert.deepEqual([low.used, low.hit, low.path.length], [[1], false, 1]);
-  assert.ok(ricochet(from, ahead, [coin(1, 0, 1.6, 15), coin(2, 0, 14, 10)], hidden).hit);
+  const low = ricochet(from, ahead, [coin(1, 0, 1.6, 15)], [hidden]);
+  assert.deepEqual([low.used, low.hit, low.path.length], [[1], null, 1]);
+  assert.ok(ricochet(from, ahead, [coin(1, 0, 1.6, 15), coin(2, 0, 14, 10)], [hidden]).hit);
   // a coin behind a wall is not reached, and one behind the target does not steal the shot
-  assert.deepEqual(ricochet(from, ahead, [coin(1, 0, 1.6, 15), coin(2, 0, 1.6, -10)], null).used, [1]);
-  assert.equal(ricochet(eye, ahead, [coin(1, -5, 1.6, -25)], foe), null);
+  assert.deepEqual(ricochet(from, ahead, [coin(1, 0, 1.6, 15), coin(2, 0, 1.6, -10)], []).used, [1]);
+  assert.equal(ricochet(eye, ahead, [coin(1, -5, 1.6, -25)], [foe]), null);
   assert.ok(!clear([0, 1, 20], [0, 1, -20]) && clear([-5, 1, 20], [-5, 1, -20]));
 });
 

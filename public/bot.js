@@ -1,4 +1,4 @@
-import { WEAPONS, PUNCH, WAVE, M, SPAWNS, setMap, newPlayer, step, shove, shootRay, slash, clear } from './shared.js';
+import { WEAPONS, scatter, PUNCH, WAVE, M, SPAWNS, setMap, newPlayer, step, shove, shootRay, slash, clear } from './shared.js';
 import { createRooms } from './rules.js';
 
 // Practice: a match that runs inside the page, against a bot that plays by the same rules and moves
@@ -9,8 +9,14 @@ const LEVELS = {
   normal: { react: 260, turn: 7, miss: 0.06, pause: 0.3, brave: 0.7 },
   hard: { react: 150, turn: 12, miss: 0.035, pause: 0.08, brave: 1 },
 };
+const LIKE = [15, 6, 1.5, 12, 15, 4, 1.5]; // the distance each weapon is best at
 const DT = 1 / 120;
 const rnd = (n) => (Math.random() - 0.5) * 2 * n;
+const randomLoadout = () => {
+  const pick = (list) => list.splice(Math.floor(Math.random() * list.length), 1)[0];
+  const guns = [...WEAPONS.keys()].filter((i) => !WEAPONS[i].range), knives = [...WEAPONS.keys()].filter((i) => WEAPONS[i].range);
+  return [pick(guns), pick(guns), pick(knives)];
+};
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Looks like a WebSocket to the game. level(): easy, normal or hard. active(): false while the player is in the menu.
@@ -48,26 +54,27 @@ export function practiceLink({ level, active, map }) {
 }
 
 export function createBot(level, send) {
-  let id = null, me = newPlayer(SPAWNS[1]), yaw = 0, pitch = 0, weapon = 0, dead = true, over = false, acc = 0, hp = 100;
+  let id = null, me = newPlayer(SPAWNS[1]), yaw = 0, pitch = 0, loadout = randomLoadout(), weapon = loadout[0], left = 0, dead = true, over = false, acc = 0, hp = 100;
   let seen = []; // the player's states, newest last
   let side = 1, sideUntil = 0, heading = 0, headingUntil = 0, stuck = 0, jumpAt = 0, slideUntil = 0, dashAt = 0, wander = 0;
   let missX = 0, missY = 0, missUntil = 0, sightSince = 0, fall = 0, lastYaw = null;
-  const ready = [0, 0, 0];
+  const ready = WEAPONS.map(() => 0);
   let punchReady = 0, pickAt = 0;
 
   const hear = (m) => {
-    if (m.t === 'hello') id = m.id;
+    if (m.t === 'hello') { id = m.id; send({ t: 'loadout', w: loadout }); }
     else if (m.t === 'map') setMap(m.i);
     else if (m.t === 's') { seen.push({ at: performance.now(), s: m.s }); if (seen.length > 60) seen.shift(); }
     else if (m.t === 'push') shove(me, m.v);
     else if (m.t === 'hit') { if (m.on === id && Math.random() < 0.35 * LEVELS[level()].brave) dashAt = 0, side = -side; hp = m.hp[id]; }
-    else if (m.t === 'die') { if (m.id === id) dead = true; else seen = []; }
+    else if (m.t === 'die') { if (m.id === id) { dead = true; loadout = randomLoadout(); send({ t: 'loadout', w: loadout }); } else seen = []; }
     else if (m.t === 'win') over = true;
     else if (m.t === 'spawn') {
       if (m.id !== id) { seen = []; return; }
       const s = SPAWNS[m.at];
       me = newPlayer(s); yaw = s.yaw; pitch = 0; dead = over = false; hp = m.hp;
       sightSince = 0;
+      weapon = loadout[0]; left = 0;
     }
   };
 
@@ -96,7 +103,9 @@ export function createBot(level, send) {
 
       if (now > pickAt) {
         pickAt = now + 900 + Math.random() * 900;
-        weapon = far < 4.5 && Math.random() < 0.5 * L.brave ? 2 : far < 11 ? 1 : 0;
+        const [a, b, blade] = loadout, misfit = (i) => Math.abs(Math.log(far / LIKE[i]));
+        const next = far < 4.5 && Math.random() < 0.5 * L.brave ? blade : misfit(a) < misfit(b) ? a : b;
+        if (next !== weapon) { weapon = next; left = 0; }
       }
       // aim: turn towards the target, never perfectly
       if (now > missUntil) { missUntil = now + 250 + Math.random() * 350; missX = rnd(L.miss); missY = rnd(L.miss * 0.7); }
@@ -110,7 +119,7 @@ export function createBot(level, send) {
       if (now > sideUntil) { sideUntil = now + 500 + Math.random() * 1100; if (Math.random() < 0.6) side = -side; }
       if (now > headingUntil) {
         headingUntil = now + 120;
-        const like = [15, 6, 1.5][weapon] * (hp < 35 ? 1.5 : 1), away = flat - like;
+        const like = LIKE[weapon] * (hp < 35 ? 1.5 : 1), away = flat - like;
         let want = toYaw - side * (sight ? 1.35 - Math.max(-1.2, Math.min(1.3, away / 8)) : 0);
         if (now < wander) want = toYaw + side * 2;
         heading = free(want);
@@ -153,17 +162,19 @@ export function createBot(level, send) {
   function attack(now, eye, foe, far, L) {
     const w = WEAPONS[weapon];
     if (w.range && far > w.range) return;
-    ready[weapon] = now + (w.cd + L.pause * (0.5 + Math.random())) * 1000;
+    // the rifle fires in bursts, the double barrel both barrels before it loads
+    if (!left) left = w.cd < 0.2 ? 4 + Math.floor(Math.random() * 6) : w.reload ? 2 : 1;
+    const last = !--left;
+    ready[weapon] = now + ((last && w.reload || w.cd) + (last ? L.pause * (0.5 + Math.random()) : 0.02)) * 1000;
     if (w.range) return send({ t: 'shoot', w: weapon, hits: slash(eye, look(), yaw, foe), ends: [] });
     const ends = [];
     let hits = 0;
-    for (let i = 0; i < (weapon ? w.maxHits : 1); i++) {
-      const a = Math.random() * Math.PI * 2, r = weapon ? Math.sqrt(Math.random()) * 0.07 : 0, d = look(Math.cos(a) * r, Math.sin(a) * r);
-      const res = shootRay(eye, d, foe);
+    for (let i = 0; i < (w.pellets ?? 1); i++) {
+      const d = look(...scatter(w)), res = shootRay(eye, d, foe);
       ends.push(eye.map((c, j) => +(c + d[j] * res.dist).toFixed(2)));
-      if (res.hit) hits += !weapon && res.head ? 2 : 1;
+      if (res.hit) hits += !w.pellets && res.head ? 2 : 1;
     }
-    send({ t: 'shoot', w: weapon, hits, ends });
+    send({ t: 'shoot', w: weapon, hits, ends, empty: last && !!w.reload });
   }
   return { hear, think };
 }

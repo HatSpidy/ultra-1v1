@@ -124,11 +124,11 @@ export function createEffects(scene, gunScene, envMap) {
     color: 0xffc23a, metalness: 1, roughness: 0.24, envMap, envMapIntensity: 1.5, emissive: 0xb06a00, emissiveIntensity: 0.55,
     bumpMap: new THREE.CanvasTexture(reliefCanvas), bumpScale: 3, fog: false, side: THREE.DoubleSide,
   });
-  const coins = new THREE.InstancedMesh(coinGeo, gold, COIN.max * 2);
+  const coins = new THREE.InstancedMesh(coinGeo, gold, COIN.max * 5);
   coins.count = 0;
   coins.frustumCulled = false;
   scene.add(coins);
-  const shine = new Float32Array(COIN.max * 2); // when each coin catches the light next
+  const shine = new Float32Array(COIN.max * 5); // when each coin catches the light next
 
   // ---------- solid bits that bounce: casings, shotgun shells, rubble ----------
   const paint = (geo, color) => {
@@ -375,9 +375,9 @@ export function createEffects(scene, gunScene, envMap) {
       }
       rubble.mesh.instanceColor.needsUpdate = true;
     },
-    // p: where the opponent parried, or null when it was you
-    parry(p) {
-      screen();
+    // p: where an opponent parried, or nothing when it was you. flash: you were part of it
+    parry(p, flash) {
+      if (flash) screen();
       if (!p) return;
       const [x, y, z] = p;
       air.put(K.bang, x, y, z, 0, 0, 0, 0xfff0d0, 1);

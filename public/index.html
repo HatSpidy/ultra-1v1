@@ -41,6 +41,10 @@
   #score .sep { width: 1px; height: 24px; background: var(--line); }
   #mine { color: var(--orange); min-width: 1ch; text-align: right; }
   #foe { color: var(--red); min-width: 1ch; }
+  #board { top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; list-style: none; padding: 0; font-size: 14px; line-height: 1; white-space: nowrap; }
+  #board li { display: flex; gap: 8px; align-items: baseline; padding: 7px 10px; background: #0a080a99; border-top: 3px solid var(--is); border-radius: 3px; }
+  #board .mine { background: #ffffff38; }
+  #board b { font-size: 20px; color: var(--is); }
   #message { left: 0; right: 0; top: 23%; text-align: center; font-size: clamp(38px, 7vw, 84px); line-height: 1; letter-spacing: .04em; color: #fff; text-shadow: 0 0 3px #000, 0 2px 24px #000c; }
 
   #vitals { left: 26px; bottom: 24px; width: min(290px, 42vw); }
@@ -70,8 +74,6 @@
   #flowlist { list-style: none; padding: 0; font-size: 16px; line-height: 1.35; }
   #flowlist b { color: var(--rank, #fff); font-weight: 700; margin-left: 6px; }
   #feed { left: 26px; top: 20px; list-style: none; padding: 0; font-size: 15px; line-height: 1.7; }
-  #feed b { color: var(--orange); }
-  #feed .them b { color: var(--red); }
 
   /* ---------- menu ---------- */
   #menu { position: fixed; inset: 0; overflow: auto; display: grid; padding: 24px; background: linear-gradient(110deg, #0c0a0cf7 40%, #1c1114e6 75%, #2c1413cc); }
@@ -83,18 +85,24 @@
   button:hover { background: #ffffff30; }
   #play { width: 100%; font-size: 28px; line-height: 1; padding: 17px; background: var(--red); color: #140504; }
   #play:hover { background: #ff6a54; }
-  .bots { margin-top: 10px; }
-  #practice { flex: 1; }
-  #anyone { width: 100%; margin-top: 10px; padding: 12px; }
-  .bots select { width: auto; }
+  #modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border: 0; padding: 0; font-family: var(--wide); font-stretch: condensed; }
+  #modes legend { position: absolute; clip-path: inset(50%); }
+  #modes label { display: grid; place-content: center; position: relative; margin: 0; padding: 10px 6px; min-height: 48px; font-size: 16px; line-height: 1.15; text-align: center; font-weight: 700; color: var(--dim); background: #ffffff12; border-bottom: 3px solid #0000; border-radius: 4px; cursor: pointer; }
+  #modes label:hover { background: #ffffff26; }
+  #modes label:has(:checked) { color: var(--bone); background: #ff3d2a40; border-color: var(--red); }
+  #modes label:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+  #modes input { position: absolute; opacity: 0; pointer-events: none; }
+  .about { min-height: 3em; margin: 8px 0 10px; }
   :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   #status { min-height: 1.5em; margin: 10px 0 6px; color: var(--orange); }
   label { display: flex; justify-content: space-between; margin: 12px 0 4px; font-weight: 600; }
   output { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
   .row { display: flex; gap: 8px; }
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); column-gap: 12px; }
+  .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; }
   #link { flex: 1; min-width: 0; }
   #link, select { width: 100%; padding: 8px 10px; font: inherit; color: var(--bone); background: #161214; border: 1px solid #ffffff38; border-radius: 4px; }
+  .slots select { padding: 8px 2px; font-size: 13px; }
   option { color: var(--bone); background: #161214; }
   .note { margin-top: 4px; font-size: 13px; color: var(--dim); }
   input[type=range] { display: block; width: 100%; height: 22px; accent-color: var(--red); }
@@ -110,6 +118,10 @@
     #flow { width: 175px; }
     #flowlist, #feed { font-size: 13px; }
     #score { font-size: 24px; }
+    #board { top: 8px; font-size: 11px; }
+    #board li { padding: 4px 6px; gap: 5px; }
+    #board b { font-size: 14px; }
+    #feed, #flow { top: 44px; }
   }
   @media (prefers-reduced-motion: reduce) { #low.on { animation: none; opacity: .75; } }
 </style>
@@ -123,6 +135,7 @@
   <div id="crosshair"></div>
   <svg id="hit" viewBox="0 0 34 34" aria-hidden="true"><path d="M4 4l7 7M30 4l-7 7M4 30l7-7M30 30l-7-7"/><path class="ring" d="M17 6.5a10.5 10.5 0 1 0 .01 0"/></svg>
   <div id="score"><small>You</small><span id="mine">0</span><span class="sep"></span><span id="foe">0</span><small>Foe</small></div>
+  <ol id="board" hidden></ol>
   <ul id="feed"></ul>
   <div id="flow">
     <div id="flowrank"></div>
@@ -143,17 +156,35 @@
     <h1>ULTRA <span>1V1</span></h1>
     <div class="cols">
       <section>
+        <fieldset id="modes">
+          <legend>Mode</legend>
+          <label><input type="radio" name="mode" value="room" checked>1v1 room</label>
+          <label><input type="radio" name="mode" value="anyone">Play with anyone</label>
+          <label><input type="radio" name="mode" value="practice">Bot</label>
+        </fieldset>
+        <p class="about" data-for="room">You and a friend, with a grappling hook. Send them the link. First to 10 kills wins.</p>
+        <p class="about" data-for="anyone" hidden>Everybody against everybody, up to 5 players, no hook. You join the fight at once. First to 15 kills wins.</p>
+        <p class="about" data-for="practice" hidden>Practice alone against a bot. First to 10 kills wins.</p>
         <button id="play" autofocus>Play</button>
-        <button id="anyone">Play with anyone</button>
-        <div class="row bots"><button id="practice">Practice against a bot</button><select id="level" aria-label="Bot difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></div>
         <p id="status" aria-live="polite"></p>
+        <div data-for="room">
+          <label for="link">Room link: send it to your opponent</label>
+          <div class="row"><input id="link" readonly><button id="copy">Copy</button></div>
+        </div>
         <div class="pair">
-          <div><label for="map">Environment</label><select id="map" aria-describedby="mapnote"></select></div>
+          <div data-for="practice" hidden><label for="level">Difficulty</label><select id="level"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></div>
+          <div data-for="room practice"><label for="map">Environment</label><select id="map" aria-describedby="mapnote"></select></div>
           <div><label for="quality">Graphics</label><select id="quality"><option value="auto" selected>Auto: smooth</option><option value="low">Low: fastest</option><option value="high">High</option></select></div>
         </div>
-        <p id="mapnote" class="note">Changing the environment restarts the match for both players.</p>
-        <label for="link">Room link: send it to your opponent</label>
-        <div class="row"><input id="link" readonly><button id="copy">Copy</button></div>
+        <p id="mapnote" class="note" data-for="room">Changing the environment restarts the match for both players.</p>
+        <div data-for="room practice">
+          <div class="slots" role="group" aria-label="Your weapons">
+            <div><label for="slot0">1 Gun</label><select id="slot0"></select></div>
+            <div><label for="slot1">2 Gun</label><select id="slot1"></select></div>
+            <div><label for="slot2">3 Knife</label><select id="slot2"></select></div>
+          </div>
+          <p id="slotnote" class="note" aria-live="polite"></p>
+        </div>
         <label for="sens">Mouse sensitivity<output for="sens"></output></label>
         <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1">
         <label for="fov">Field of view<output for="fov"></output></label>
@@ -170,16 +201,16 @@
           <dt>Slam</dt><dd>Knocks back an opponent standing close by. Jump right after: the longer the drop, the higher you go</dd>
           <dt>Slide, Space</dt><dd>Jump and keep your speed, also off a wall</dd>
           <dt>Shift, Space</dt><dd>Dash jump: far and fast, costs two bars</dd>
-          <dt>E, hold</dt><dd>Grappling hook, on walls or your opponent. Let go to fly on, Space to leap off. A ring around the dot means it will reach</dd>
-          <dt>Left mouse</dt><dd>Shoot or slash. The karambit kills from behind</dd>
-          <dt>Right mouse</dt><dd>Revolver: toss a coin. Shoot it and the shot jumps to your opponent. More coins, more damage</dd>
+          <dt data-for="room practice">E, hold</dt><dd data-for="room practice">Grappling hook, on walls or your opponent. Let go to fly on, Space to leap off. A ring around the dot means it will reach</dd>
+          <dt>Left mouse</dt><dd>Shoot or slash. A knife kills from behind</dd>
+          <dt>Right mouse</dt><dd>Revolver or Desert Eagle: toss a coin. Shoot it and the shot jumps to your opponent. More coins, more damage</dd>
           <dt>F</dt><dd>Punch. Just before a shot or slash hits you it parries: no damage, full health and stamina</dd>
           <dt>1, 2, 3, wheel</dt><dd>Change weapon</dd>
           <dt>Q</dt><dd>Last weapon</dd>
           <dt>R</dt><dd>Inspect your weapon</dd>
           <dt>Esc</dt><dd>Pause</dd>
         </dl>
-        <p class="tip">Close-range hits heal you. First to 10 wins.</p>
+        <p class="tip">Close-range hits heal you.</p>
       </section>
     </div>
   </div>

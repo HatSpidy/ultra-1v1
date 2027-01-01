@@ -9,6 +9,7 @@ export const LOOKS = {
   'NEON CITY': { power: 1.1, armour: 0xe8d8c8, foe: 0xff8a1f, mine: 0xfff0a0, body: 5 },
   'ICE TEMPLE': { pale: true, power: 0.62, armour: 0x35182a, foe: 0xff0f4a, mine: 0xd84800 },
   'ORBIT': { power: 1.2, armour: 0xe4e0c8, foe: 0xffd21f, mine: 0x9dffb0, body: 4 },
+  'RUST HARBOUR': { power: 1, armour: 0xd8dde0, foe: 0x5cf4ff, mine: 0xffc060, body: 3 },
 };
 
 export function canvasTexture(size, draw) {
@@ -139,7 +140,7 @@ float layers(vec3 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v +
 function buildSky(scene, own) {
   const { sky, haze, sun } = scene, group = new THREE.Group();
   const sunDir = new THREE.Vector3(...sun.at).normalize();
-  const uniforms = { map: { value: null }, turn: { value: (sky.turn ?? 0) / (2 * Math.PI) }, lift: { value: sky.lift ?? 1 }, from: { value: sky.from ?? 0 }, power: { value: 0 }, haze: { value: new THREE.Vector3(...haze[0]) }, sunDir: { value: sunDir } };
+  const uniforms = { map: { value: null }, turn: { value: (sky.turn ?? 0) / (2 * Math.PI) }, lift: { value: sky.lift ?? 1 }, from: { value: sky.from ?? 0 }, power: { value: 0 }, tint: { value: new THREE.Vector3(...(sky.tint ?? [1, 1, 1])) }, haze: { value: new THREE.Vector3(...haze[0]) }, sunDir: { value: sunDir } };
   const dome = new THREE.Mesh(own(new THREE.SphereGeometry(10, 32, 16)), own(new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms, vertexShader: SKY_VERTEX,
     fragmentShader: sky.stars ? NOISE + /* glsl */`
@@ -154,12 +155,12 @@ function buildSky(scene, own) {
         c += vec3(1.0, 0.95, 0.86) * (smoothstep(0.99955, 0.9998, s) * 60.0 + pow(s, 900.0) * 2.0 + pow(s, 60.0) * 0.12);
         gl_FragColor = vec4(c, 1.0);
       }` : /* glsl */`
-      varying vec3 dir; uniform sampler2D map; uniform float turn, lift, from, power; uniform vec3 haze, sunDir;
+      varying vec3 dir; uniform sampler2D map; uniform float turn, lift, from, power; uniform vec3 haze, sunDir, tint;
       void main() { // the same mapping as in tools/bake.mjs
         vec3 d = normalize(dir);
         float u = atan(d.z, d.x) / 6.2831853 + 0.5 + turn, e = from + (1.0 - from) * pow(asin(clamp(d.y, 0.0, 1.0)) / 1.5707963, lift);
         // the picture's seam: plain derivatives would pick the smallest mipmap there
-        vec3 c = textureGrad(map, vec2(u, 1.0 - max(e, 0.0005)), vec2(0.0), vec2(0.0)).rgb * 4.0 * power;
+        vec3 c = textureGrad(map, vec2(u, 1.0 - max(e, 0.0005)), vec2(0.0), vec2(0.0)).rgb * 4.0 * power * tint;
         c = mix(haze, c, smoothstep(-0.02, 0.16, d.y) * step(1e-4, power));
         gl_FragColor = vec4(c, 1.0);
       }`,
@@ -232,7 +233,7 @@ function buildMountains(own, scene) {
   return mesh;
 }
 // Above the visible walls an invisible one goes on. Close to it a faint grid shows up; in orbit it is glass.
-function buildBarrier(scene, own) {
+function buildBarrier(scene, half, own) {
   const g = new THREE.Group(), h = 60 - scene.wall, top = scene.glass ?? 60;
   const material = own(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -253,8 +254,8 @@ function buildBarrier(scene, own) {
         gl_FragColor = vec4(c, a);
       }`,
   }));
-  const geo = own(new THREE.PlaneGeometry(64, h));
-  for (const [x, z, r] of [[-32, 0, Math.PI / 2], [32, 0, -Math.PI / 2], [0, -32, 0], [0, 32, Math.PI]]) {
+  const geo = own(new THREE.PlaneGeometry(half * 2, h));
+  for (const [x, z, r] of [[-half, 0, Math.PI / 2], [half, 0, -Math.PI / 2], [0, -half, 0], [0, half, Math.PI]]) {
     const m = new THREE.Mesh(geo, material);
     m.position.set(x, scene.wall + h / 2, z); m.rotation.y = r; m.renderOrder = 2;
     g.add(m);
@@ -264,7 +265,7 @@ function buildBarrier(scene, own) {
 
 // Returns { group, scene, dispose, ready, capture }. It can be played on at once; `ready` settles when all pictures are in.
 export function buildArena(map, index, renderer, low, changed) {
-  const scene = SCENES[map.name], parts = buildScenery(map), group = new THREE.Group(), trash = [];
+  const scene = SCENES[map.name], parts = buildScenery(map), group = new THREE.Group(), trash = [], { half } = map;
   const own = (x) => { trash.push(x); return x; };
   let gone = false;
   const materials = {}, { surfaces } = scene, sun = [...scene.sun.at];
@@ -295,10 +296,11 @@ export function buildArena(map, index, renderer, low, changed) {
   const sky = buildSky(scene, own);
   group.add(sky.group);
   if (map.name === 'ICE TEMPLE') group.add(buildMountains(own, scene));
-  const barrier = buildBarrier(scene, own);
+  const barrier = buildBarrier(scene, half, own);
   group.add(barrier);
 
   shared.sunDir.value.set(...sun).normalize();
+  shared.walls.value = half;
   shared.baked.value = 0;
 
   // pictures arrive one after another, so no single frame has to swallow all of them
@@ -343,7 +345,7 @@ export function buildArena(map, index, renderer, low, changed) {
     const edge = [], inner = [];
     for (let i = 0; i < index.count; i += 3) {
       const v = index.getX(i);
-      (Math.max(Math.abs(p.getX(v)), Math.abs(p.getZ(v))) > 30.9 ? edge : inner).push(v, index.getX(i + 1), index.getX(i + 2));
+      (Math.max(Math.abs(p.getX(v)), Math.abs(p.getZ(v))) > half - 1.1 ? edge : inner).push(v, index.getX(i + 1), index.getX(i + 2));
     }
     index.array.set(edge.concat(inner));
     return edge.length;
@@ -376,7 +378,7 @@ export function buildArena(map, index, renderer, low, changed) {
     return shiny.texture;
   }
   // Moves a hit on a solid box to the decoration in front of it, see effects.js.
-  const trims = parts.filter((p) => p.min && !p.world && p.min.every((v, i) => v < 33 && p.max[i] > (i === 1 ? -1 : -33)));
+  const trims = parts.filter((p) => p.min && !p.world && !p.flat && p.min.every((v, i) => v < half + 1 && p.max[i] > (i === 1 ? -1 : -half - 1)));
   function touch(hit, dx, dy, dz) {
     const { box } = hit, high = scene.glass ?? scene.wall, d = [dx, dy, dz];
     if (box.max[1] > 50 && hit.y > high) return false; // the invisible part of the outer walls

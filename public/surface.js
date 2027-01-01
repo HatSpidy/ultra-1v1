@@ -6,6 +6,7 @@ import * as THREE from './three.module.js';
 export const shared = {
   eye: { value: new THREE.Vector3() }, // the player's camera
   sunDir: { value: new THREE.Vector3(0, 1, 0) },
+  walls: { value: 32 }, // from the middle of the room to its walls
   baked: { value: 0 }, // 1 once the light map is there, 0: plain ambient light instead
   middle: { value: 1 }, // average baked brightness
   foeMask: { value: null }, foeMatrix: { value: new THREE.Matrix4() }, foeAt: { value: new THREE.Vector4(0, -99, 0, 0) },
@@ -13,7 +14,7 @@ export const shared = {
 };
 
 const HEAD = /* glsl */`
-uniform vec3 sunDir; uniform float baked, middle;
+uniform vec3 sunDir; uniform float baked, middle, walls;
 uniform sampler2D foeMask; uniform mat4 foeMatrix; uniform vec4 foeAt, mine;
 varying vec3 vW, vN;
 float puddle = 0.0;
@@ -182,7 +183,7 @@ maps = swap(maps, 'radiance += iblRadiance;', `
 // the reflections were captured in the middle of the room: aim them at what is really there
 const reflections = swap(ShaderChunk.envmap_physical_pars_fragment, 'reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );', `
   reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );
-  vec3 wall = (mix(vec3(-32.0, -0.1, -32.0), vec3(32.0, 60.0, 32.0), step(0.0, reflectVec)) - vW) / (reflectVec + step(abs(reflectVec), vec3(1e-4)) * 1e-4);
+  vec3 wall = (mix(vec3(-walls, -0.1, -walls), vec3(walls, 60.0, walls), step(0.0, reflectVec)) - vW) / (reflectVec + step(abs(reflectVec), vec3(1e-4)) * 1e-4);
   reflectVec = normalize(vW + reflectVec * min(min(wall.x, wall.y), wall.z) - vec3(0.0, CAPTURE, 0.0));`);
 
 export const CAPTURE = 5; // height the reflections are captured from

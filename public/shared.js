@@ -2,12 +2,27 @@
 
 export const HP = 100;
 export const WIN_SCORE = 10;
-// hits: revolver headshot counts as 2, shotgun counts pellets
+// dmg: per hit. A headshot with a single bullet counts as 2 hits, and so does a knife from behind; a shotgun counts pellets.
+// cd: seconds between shots. spread: radius of the cone one metre away. range: only knives have one. coins: can toss them.
+// double barrel: after every second shot it takes `reload` instead of cd
 export const WEAPONS = [
-  { name: 'REVOLVER', dmg: 30, maxHits: 2, cd: 0.4 },
-  { name: 'SHOTGUN', dmg: 7, maxHits: 10, cd: 0.9 },
-  { name: 'KARAMBIT', dmg: 55, maxHits: 2, cd: 0.45, range: 3.4 }, // from behind counts as 2
+  { name: 'REVOLVER', dmg: 30, maxHits: 2, cd: 0.4, coins: true },
+  { name: 'SHOTGUN', dmg: 7, maxHits: 10, pellets: 10, spread: 0.07, cd: 0.9 },
+  { name: 'KARAMBIT', dmg: 55, maxHits: 2, cd: 0.45, range: 3.4 },
+  { name: 'ASSAULT RIFLE', dmg: 8, maxHits: 2, spread: 0.014, cd: 0.1 },
+  { name: 'DESERT EAGLE', dmg: 45, maxHits: 2, cd: 0.6, coins: true },
+  { name: 'DOUBLE BARREL', dmg: 5, maxHits: 9, pellets: 9, spread: 0.1, cd: 0.25, reload: 1.7 },
+  { name: 'BUTTERFLY KNIFE', dmg: 55, maxHits: 2, cd: 0.45, range: 3.4 },
 ];
+// what a player carries: two different guns and a knife
+export const LOADOUT = [0, 1, 2];
+export const validLoadout = (w) => Array.isArray(w) && w.length === 3 && w.every((i) => Number.isInteger(i) && WEAPONS[i])
+  && w[0] !== w[1] && !WEAPONS[w[0]].range && !WEAPONS[w[1]].range && !!WEAPONS[w[2]].range;
+// the offset of one bullet or pellet from straight ahead: [right, up] one metre away
+export function scatter({ spread = 0 }) {
+  const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
+  return [Math.cos(a) * r, Math.sin(a) * r];
+}
 export const PUNCH = { dmg: 25, cd: 0.6, range: 2.8, parry: 0.25 };
 // fall: the shortest slam that makes a wave. push and up: speed given to whoever is hit
 export const WAVE = { dmg: 15, cd: 0.5, range: 5, fall: 2, push: 14, up: 9 };
@@ -17,16 +32,18 @@ export const COIN = { max: 4, refill: 2.5, speed: 8, up: 9, gravity: 25, size: 0
 // ---------- arena ----------
 // layout rows: x, bottom y, z (centre), full width, height, depth, colour index.
 // Each row is also placed at -x/-z, so neither player has the better half.
-function arena(name, theme, gravity, colors, layout) {
+// half: from the middle to the outer walls. open: for "Play with anyone", not in the menu.
+function arena(name, theme, gravity, colors, layout, { half = 32, ...rest } = {}) {
   const boxes = [];
   const box = (x, y, z, w, h, d, c) =>
     boxes.push({ min: [x - w / 2, y, z - d / 2], max: [x + w / 2, y + h, z + d / 2], color: colors[c] });
-  box(0, -2, 0, 68, 2, 68, 0);
-  for (const [x, y, z, ...rest] of [[33, 0, 0, 2, 60, 68, 1], [0, 0, 33, 64, 60, 2, 1], ...layout]) {
-    box(x, y, z, ...rest);
-    if (x || z) box(-x, y, -z, ...rest);
+  const wide = half * 2, edge = half + 1;
+  box(0, -2, 0, wide + 4, 2, wide + 4, 0);
+  for (const [x, y, z, ...size] of [[edge, 0, 0, 2, 60, wide + 4, 1], [0, 0, edge, wide, 60, 2, 1], ...layout]) {
+    box(x, y, z, ...size);
+    if (x || z) box(-x, y, -z, ...size);
   }
-  return { name, theme, gravity, boxes };
+  return { name, theme, gravity, half, boxes, ...rest };
 }
 
 // colours: floor, outer walls, then the pieces. theme: sky/fog, light and glow colours for view.js
@@ -62,6 +79,26 @@ export const MAPS = [
       [0, 16, 20, 10, 1, 6, 2], [24, 14, 0, 6, 1, 10, 4],
       [8, 0, 18, 4, 3, 4, 3],
     ]),
+  // container yard for up to 5 players. A container is 3 m high: one jump
+  arena('RUST HARBOUR', { sky: 0x2a2038, light: 0xffc9a0, glow: 0xffa040 }, 45,
+    [0x33343a, 0x5a5c60, 0x8f3022, 0x24517e, 0x2a6a5c, 0xb0822c, 0x77736b, 0xa8641e, 0x595d63], [
+      // the crane in the middle: deck, trolley, legs, and the container it carries
+      [0, 8, 0, 30, 1, 4.4, 7], [0, 9, 0, 4, 2.4, 3, 7], [12, 0, 5, 1.6, 8, 1.6, 7], [12, 0, -5, 1.6, 8, 1.6, 7], [12, 7, 0, 1.6, 1, 8.4, 7],
+      [0, 3.3, 0, 3.2, 3, 12, 2],
+      // around it
+      [0, 0, 18, 12, 3, 3.2, 3], [22, 0, 0, 3.2, 3, 12, 5], [22, 3, -3, 3.2, 3, 6, 4],
+      [13, 0, 13, 5, 1.2, 1.2, 6], [-13, 0, 13, 1.2, 1.2, 5, 6], [5, 0, 30, 2.4, 2.4, 2.4, 8], [-6, 0, 31, 5, 1.2, 1.2, 6], [33, 0, 4, 2.4, 2.4, 2.4, 8], [33, 0, -7, 1.2, 1.2, 5, 6],
+      // a concrete tower with two gangways
+      [28, 0, 28, 4.4, 12, 4.4, 6], [20, 5.4, 28, 11.6, 0.8, 4.4, 8], [28, 8.4, 20, 4.4, 0.8, 11.6, 8], [15, 0, 28, 0.8, 5.4, 0.8, 8], [28, 0, 15, 0.8, 8.4, 0.8, 8], [20, 0, 21, 6, 3, 3.2, 4],
+      // two stacks with a canyon between them
+      [23, 0, -29, 3.2, 3, 12, 4], [23, 3, -29, 3.2, 3, 12, 2], [31, 0, -27, 3.2, 3, 12, 3], [31, 3, -27, 3.2, 3, 12, 5], [31, 6, -30, 3.2, 3, 6, 2], [27, 5.6, -25, 4.8, 0.4, 3, 8], [21, 0, -21.8, 2.4, 2.4, 2.4, 8],
+      // stacks between the spawns
+      [20, 0, 37, 3.2, 3, 12, 3], [20, 3, 37, 3.2, 3, 12, 4], [-17, 0, 37, 3.2, 3, 12, 5], [-17, 3, 40, 3.2, 3, 6, 2],
+      [37, 0, 20, 12, 3, 3.2, 2], [37, 3, 20, 12, 3, 3.2, 5], [37, 0, -17, 12, 3, 3.2, 3], [34, 3, -17, 6, 3, 3.2, 4],
+    ], {
+      half: 46, open: true,
+      spawns: [[0, 42], [0, -42], [42, 0], [-42, 0], [41, 41], [-41, -41], [41, -41], [-41, 41]].map(([x, z]) => ({ x, y: 0, z, yaw: Math.atan2(x, z) })),
+    }),
 ];
 export let BOXES = MAPS[0].boxes;
 // Browser and tests only: the server holds many rooms, each with its own map.
@@ -76,6 +113,8 @@ export const SPAWNS = [
   { x: 28, y: 0, z: 28, yaw: Math.PI / 4 },
   { x: -28, y: 0, z: -28, yaw: Math.PI * 1.25 },
 ];
+
+export const spawnsOf = (map) => MAPS[map].spawns ?? SPAWNS;
 
 // ---------- movement ----------
 export const M = {
@@ -489,10 +528,10 @@ export function takeCoin(store, now, early) {
   store.n--;
   return true;
 }
-// A shot along o, d into coins [{ i, at }]: it jumps to the nearest coin in sight, then to the target
-// if the last coin sees it. Returns null when no coin is hit, else { used: ids, path: points, hit }.
-export function ricochet(o, d, coins, target) {
-  let dist = shootRay(o, d, target).dist, c = null;
+// A shot along o, d into coins [{ i, at }]: it jumps to the nearest coin in sight, then to the nearest target
+// it sees from the last coin. Returns null when no coin is hit, else { used: ids, path: points, hit: the target or null }.
+export function ricochet(o, d, coins, targets) {
+  let dist = Math.min(...[null, ...targets].map((t) => shootRay(o, d, t).dist)), c = null;
   for (const k of coins) {
     const t = rayBox(o, d, k.at.map((v) => v - COIN.size), k.at.map((v) => v + COIN.size));
     if (t < dist) { dist = t; c = k; }
@@ -504,7 +543,10 @@ export function ricochet(o, d, coins, target) {
     const { at } = c, far = (k) => Math.hypot(...k.at.map((v, i) => v - at[i]));
     c = [...left].filter((k) => clear(at, k.at)).sort((a, b) => far(a) - far(b))[0];
   }
-  const aim = target && [0.85, 0.5, 0.1].map((k) => [target.x, target.y + target.h * k, target.z]).find((v) => clear(path.at(-1), v));
-  if (aim) path.push(aim);
-  return { used, path, hit: !!aim };
+  const end = path.at(-1), far = (t) => Math.hypot(t.x - end[0], t.y - end[1], t.z - end[2]);
+  for (const t of [...targets].sort((a, b) => far(a) - far(b))) {
+    const aim = [0.85, 0.5, 0.1].map((k) => [t.x, t.y + t.h * k, t.z]).find((v) => clear(end, v));
+    if (aim) return { used, path: [...path, aim], hit: t };
+  }
+  return { used, path, hit: null };
 }

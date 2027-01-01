@@ -11,7 +11,7 @@ const spine = (t) => [quad(-HANDLE, -0.255, TIP[0], t), quad(-0.039, -0.05, TIP[
 const edge = (t) => [quad(-HANDLE, -0.215, TIP[0], t), quad(0.007, 0.004, TIP[1], t)];
 
 // One strip along the blade between two lines, on both sides.
-function strip(lineA, lineB, a, b) { // a, b: half thickness at each line
+export function strip(lineA, lineB, a, b) { // a, b: half thickness at each line
   const N = 40, pos = [], uv = [], index = [];
   for (const side of [1, -1]) for (let i = 0; i <= N; i++) {
     const t = i / N, thin = 1 - 0.75 * t ** 3, [ay, af] = lineA(t), [by, bf] = lineB(t);
@@ -54,7 +54,8 @@ export function buildKnife({ slab, pin, M }) {
 // ---------- animation ----------
 // A pose is a list of numbers, so every part of it blends the same way:
 // 0-2 hand position, 3-6 hand rotation, 7 knife turns around the finger, 8-12 finger curls.
-const SPIN = 7, CURL = 8, SIZE = 13;
+export const SPIN = 7;
+const CURL = 8;
 const FIST = [0.45, 0.72, 0.95, 0.95, 0.95], OPEN = [0, 0.42, -0.05, -0.05, -0.03], LOOSE = [0.35, 0.66, 0.78, 0.74, 0.7];
 const vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3(), basis = new THREE.Matrix4(), quat = new THREE.Quaternion();
 // blade and knuckles: the directions they point in, as seen on screen (x right, y up, -z away)
@@ -130,9 +131,23 @@ const STAB = { cut: [0.09, 0.2], keys: [
 ] };
 const CHAIN = [RIGHT_TO_LEFT, LEFT_TO_RIGHT, RISING, STAB];
 
+// A smooth curve through [time, value] keys that never passes a key's value.
+export function curve(keys, t, start = 0) {
+  let i = 0;
+  while (i < keys.length - 2 && t > keys[i + 1][0]) i++;
+  const [t0, a] = keys[i], [t1, b] = keys[i + 1], h = t1 - t0, s = THREE.MathUtils.clamp((t - t0) / h, 0, 1), s2 = s * s, s3 = s2 * s;
+  return (2 * s3 - 3 * s2 + 1) * a + (s3 - 2 * s2 + s) * h * steady(keys, i, start) + (3 * s2 - 2 * s3) * b + (s3 - s2) * h * steady(keys, i + 1, start);
+}
+function steady(keys, k, start) {
+  if (k === 0) return start;
+  if (k === keys.length - 1) return 0;
+  const l = (keys[k][1] - keys[k - 1][1]) / (keys[k][0] - keys[k - 1][0]), r = (keys[k + 1][1] - keys[k][1]) / (keys[k + 1][0] - keys[k][0]);
+  return l * r <= 0 ? 0 : (2 * l * r) / (l + r);
+}
+
 // The pose of a prepared clip at a time: a smooth curve through its keys, with no stop at each one.
 export function sample(clip, time, to) {
-  const { times: T, values: V, start } = clip;
+  const { times: T, values: V, start, tracks } = clip, whole = tracks ? SPIN : to.length;
   let i = 0;
   while (i < T.length - 2 && time > T[i + 1]) i++;
   const h = T[i + 1] - T[i], s = THREE.MathUtils.clamp((time - T[i]) / h, 0, 1), s2 = s * s, s3 = s2 * s;
@@ -144,36 +159,38 @@ export function sample(clip, time, to) {
     if (c >= SPIN) return l * r <= 0 ? 0 : (2 * l * r) / (l + r);
     return (V[k + 1][c] - V[k - 1][c]) / (T[k + 1] - T[k - 1]);
   };
-  for (let c = 0; c < SIZE; c++) {
+  for (let c = 0; c < whole; c++) {
     to[c] = (2 * s3 - 3 * s2 + 1) * V[i][c] + (s3 - 2 * s2 + s) * h * slope(i, c) + (3 * s2 - 2 * s3) * V[i + 1][c] + (s3 - s2) * h * slope(i + 1, c);
   }
+  for (let c = whole; c < to.length; c++) to[c] = curve(tracks[c - SPIN], time, start[c]);
   const n = Math.hypot(to[3], to[4], to[5], to[6]);
   for (let c = 3; c < 7; c++) to[c] /= n;
   return to;
 }
 
 // Readies a clip to run from a live pose that already moves at some speed.
+// A clip may bring tracks: [time, value] keys of its own for each number from the spin on.
 export function prepare(next, live, speed) {
   const values = [[...live]];
   for (const [, p] of next.keys) {
-    const v = Array.from({ length: SIZE }, (_, c) => p[c]), last = values.at(-1);
+    const v = Array.from({ length: live.length }, (_, c) => p[c]), last = values.at(-1);
     if (v[3] * last[3] + v[4] * last[4] + v[5] * last[5] + v[6] * last[6] < 0) for (let c = 3; c < 7; c++) v[c] = -v[c];
     values.push(v);
   }
-  return { ...next, times: [0, ...next.keys.map(([t]) => t)], values, start: [...speed], source: next };
+  const tracks = next.tracks?.map((keys, i) => [[0, live[SPIN + i]], ...keys]);
+  return { ...next, times: [0, ...next.keys.map(([t]) => t)], values, start: [...speed], tracks, source: next };
 }
 
-const IN_FIST = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0, 0.2)); // how the handle lies across the palm
 const TRAIL = 18, TRAIL_TIME = 0.075;
 
-// Puts a hand on the knife and animates both. group: the weapon's own group, holding the knife.
-export function animateKarambit(group, knife, envMap) {
-  const hand = createHand(1, envMap), { bones } = hand;
-  group.scale.setScalar(1.45); // the hand comes in real metres
-  knife.scale.setScalar(0.82);
-  group.add(hand.group);
-  let live = [...REST], speed = new Array(SIZE).fill(0), clip = null, at = 0, out = false;
-  let combo = 0, sinceCut = 9, still = 0, nextFidget = 7, turns = 0;
+// Runs the clips of a knife in a hand, for any kind of knife.
+// moves: the clips, and edge(k): a point [y, forward] along the blade. place(live) puts hand and knife where the pose says,
+// sound(before, live, speed) hears the knife turn, ready(clip, live, speed) may finish a clip before it starts.
+export function animateKnife(group, knife, hand, { rest, drawFrom, draw, fidget, inspect, chain, stab, edge }, { place, sound, ready = (next) => next }) {
+  const SIZE = rest.length;
+  let live = [...rest], next = [...rest], clip = null, at = 0, out = false;
+  let combo = 0, sinceCut = 9, still = 0, nextFidget = 7;
+  const speed = new Array(SIZE).fill(0);
 
   const trailGeo = new THREE.BufferGeometry();
   const trailPos = new Float32Array(TRAIL * 6), trailCol = new Float32Array(TRAIL * 8).fill(1);
@@ -184,17 +201,17 @@ export function animateKarambit(group, knife, envMap) {
   trail.frustumCulled = false;
   trail.visible = false;
 
-  function play(next) {
+  function play(source) {
     // whole turns look the same, so drop them; a half-finished turn is still completed
-    live[SPIN] -= Math.round(live[SPIN]);
-    turns = Math.round(live[SPIN]);
-    clip = prepare(next, live, speed);
+    if (source !== draw) live[SPIN] -= Math.round(live[SPIN]);
+    clip = prepare(ready(source, live, speed), live, speed);
+    clip.source = source;
     at = 0;
     still = 0;
     nextFidget = 6 + Math.random() * 4;
   }
 
-  const past = new Array(SIZE), p = new THREE.Vector3(), q = new THREE.Quaternion(), turn = new THREE.Quaternion();
+  const past = new Array(SIZE), p = new THREE.Vector3(), q = new THREE.Quaternion();
   function drawTrail() {
     const [from, to] = clip?.cut ?? [1, 0];
     trail.visible = at > from && at < to + TRAIL_TIME;
@@ -220,45 +237,56 @@ export function animateKarambit(group, knife, envMap) {
     hand,
     slash(heavy) {
       if (sinceCut > 1.1) combo = 0;
-      play(heavy ? STAB : CHAIN[combo]);
-      combo = (combo + 1) % CHAIN.length;
+      play(heavy ? stab : chain[combo]);
+      combo = (combo + 1) % chain.length;
       sinceCut = 0;
     },
     inspect() {
-      if (out && !clip?.cut && clip?.source !== INSPECT) play(INSPECT);
+      if (out && !clip?.cut && clip?.source !== inspect) play(inspect);
     },
     stow() { out = trail.visible = false; clip = null; },
     // resting: standing still. dashing cancels an inspection.
     update(dt, resting, dashing) {
       if (!out) {
         out = true;
-        live = [...DRAW_FROM];
+        live = [...drawFrom];
         speed.fill(0);
-        play(DRAW);
-        live[SPIN] = clip.values[0][SPIN] = DRAW_FROM[SPIN];
-        turns = Math.round(live[SPIN]);
+        play(draw);
       }
-      if (dashing && clip?.source === INSPECT) play({ keys: [[0.22, REST]] });
+      if (dashing && clip?.source === inspect) play({ keys: [[0.32, rest]] });
       sinceCut += dt;
       still = resting && !clip ? still + dt : 0;
-      if (still > nextFidget) play(FIDGET);
+      if (still > nextFidget) play(fidget);
       if (clip) {
-        const before = live;
         at += dt;
-        live = sample(clip, at, new Array(SIZE));
-        if (dt > 0) speed = live.map((v, c) => (v - before[c]) / dt);
-        if (Math.round(live[SPIN]) !== turns) {
-          turns = Math.round(live[SPIN]);
-          if (Math.abs(speed[SPIN]) > 1) sfx.play('spin');
-        }
-        if (at >= clip.times.at(-1)) { clip = null; speed.fill(0); live = [...REST]; }
+        sample(clip, at, next);
+        if (dt > 0) for (let c = 0; c < SIZE; c++) speed[c] = (next[c] - live[c]) / dt;
+        sound(live, next, speed);
+        [live, next] = [next, live];
+        if (at >= clip.times.at(-1)) { clip = null; speed.fill(0); live = [...rest]; }
       }
-      place();
+      place(live);
       drawTrail();
     },
   };
+}
 
-  function place() {
+// ---------- karambit in the hand ----------
+const IN_FIST = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0, 0.2)); // how the handle lies across the palm
+
+// Puts a hand on the knife and animates both. group: the weapon's own group, holding the knife.
+export function animateKarambit(group, knife, envMap) {
+  const hand = createHand(1, envMap), { bones } = hand;
+  group.scale.setScalar(1.45); // the hand comes in real metres
+  knife.scale.setScalar(0.82);
+  group.add(hand.group);
+  const p = new THREE.Vector3(), turn = new THREE.Quaternion();
+  return animateKnife(group, knife, hand, { rest: REST, drawFrom: DRAW_FROM, draw: DRAW, fidget: FIDGET, inspect: INSPECT, chain: CHAIN, stab: STAB, edge }, { place, sound });
+
+  function sound(before, live, speed) {
+    if (Math.round(before[SPIN]) !== Math.round(live[SPIN]) && Math.abs(speed[SPIN]) > 1) sfx.play('spin');
+  }
+  function place(live) {
     group.position.fromArray(live);
     group.quaternion.fromArray(live, 3);
     const [thumb, index, middle, ring, pinky] = live.slice(CURL);

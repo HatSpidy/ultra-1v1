@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRooms } from '../public/rules.js';
+import { createRooms, PUBLIC } from '../public/rules.js';
+import { spawnsOf } from '../public/shared.js';
 
 const sit = (rooms, key) => { const got = [], p = rooms.join('r', (m) => got.push(m), key); return { ...p, got, last: (t) => got.findLast((m) => m.t === t) }; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,15 +39,96 @@ test('a third player with another key finds it full', () => {
   assert.equal(rooms.join('r', () => {}, 'c'), null);
   a.leave(); b.leave();
 });
-test('play with anyone: pairs strangers, a third waits for a fourth, link rooms stay apart', () => {
-  const rooms = createRooms(), friends = sit(rooms, 'f'), got = [];
-  const any = (key) => { const seen = [], p = rooms.join('any', (m) => seen.push(m), key); got.push(p); return { seen, n: () => seen.findLast((m) => m.t === 'players').n }; };
-  const a = any('a'), b = any('b'), c = any('c');
-  assert.deepEqual([a.n(), b.n(), c.n()], [2, 2, 1]);
-  const again = any('a');
-  assert.ok(again.seen[0].kept);
+
+// strangers in "play with anyone"
+const crowd = (rooms) => (key) => {
+  const got = [], p = rooms.join('any', (m) => got.push(m), key), last = (t) => got.findLast((m) => m.t === t);
+  return { ...p, got, last, id: last('hello').id, n: () => last('players').n, at: (x, z = 0, y = 0) => p.receive({ t: 's', s: [x, y, z, 0, 0, 1.8, 0, 0, 0] }) };
+};
+test('play with anyone: five share a room, a sixth opens another, and comes over when a seat is free', () => {
+  const rooms = createRooms(), friends = sit(rooms, 'f'), any = crowd(rooms);
+  const five = [...'abcde'].map(any), six = any('x');
+  assert.deepEqual(five.map((p) => p.id), [0, 1, 2, 3, 4]);
+  assert.deepEqual([five[0].n(), six.n(), six.id], [5, 1, 0]);
+  assert.ok(any('x').last('hello').kept, 'alone, with no seat free elsewhere');
+  assert.ok(any('c').last('hello').kept);
+  five[1].leave();
+  assert.deepEqual([five[0].last('gone').id, five[0].n(), five[0].last('score').s], [1, 4, { 0: 0, 2: 0, 3: 0, 4: 0 }]);
+  const moved = any('x');
+  assert.deepEqual([moved.last('hello').kept, moved.id, moved.n()], [undefined, 1, 5]);
+  assert.equal(friends.last('players').n, 1, 'link rooms stay apart');
+});
+test('joining and leaving do not disturb a running free-for-all', (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const any = crowd(createRooms()), [a, b, c] = ['a', 'b', 'c'].map(any);
+  a.at(-20); b.at(20); c.at(0, 20);
+  for (let i = 0; i < 2; i++) { now += 500; a.receive({ t: 'shoot', w: 0, hits: 2, ends: [], on: 1 }); }
+  assert.deepEqual([c.last('die').id, c.last('die').by], [1, 0]);
+  a.got.length = 0;
   const d = any('d');
-  assert.deepEqual([c.n(), d.n()], [2, 2]);
-  assert.equal(friends.last('players').n, 1);
-  got.forEach((p) => p.leave()); friends.leave();
+  assert.deepEqual(d.last('score').s, { 0: 1, 1: 0, 2: 0, 3: 0 });
+  assert.deepEqual(a.got.map((m) => m.t), ['players', 'score', 'spawn']);
+  assert.equal(a.last('spawn').id, 3);
+  c.leave();
+  assert.equal(a.last('score').s[0], 1);
+  assert.equal(any('e').id, 2, 'the lowest free id');
+  a.got.length = 0;
+  b.receive({ t: 'map', i: 2 });
+  assert.deepEqual(a.got, [], 'nobody changes the map');
+});
+test('newcomers spawn at the place farthest from the nearest player', () => {
+  const any = crowd(createRooms()), a = any('a'), b = any('b');
+  const spots = spawnsOf(PUBLIC.map), dist = (i, j) => Math.hypot(spots[i].x - spots[j].x, spots[i].z - spots[j].z);
+  const taken = [a, b].map((p) => p.got.find((m) => m.t === 'spawn' && m.id === p.id).at), c = any('c').last('spawn').at;
+  const room = (i) => Math.min(...taken.map((j) => dist(i, j)));
+  assert.equal(room(c), Math.max(...spots.map((_, i) => room(i))));
+});
+test('a shot, punch or parry is between two, and everybody hears of it', (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const any = crowd(createRooms()), [a, b, c, d] = ['a', 'b', 'c', 'd'].map(any);
+  a.at(0); b.at(2); c.at(2, 1); d.at(20);
+  a.receive({ t: 'shoot', w: 0, hits: 1, ends: [], on: 2 });
+  for (const p of [b, c, d]) assert.deepEqual([p.last('shot').id, p.last('hit').by, p.last('hit').on, p.last('hit').hp], [0, 0, 2, { 0: 100, 2: 70 }]);
+  assert.equal(a.last('shot'), undefined);
+  a.got.length = 0;
+  for (const on of [undefined, 0, 4, 'x', null]) { now += 1000; a.receive({ t: 'shoot', w: 0, hits: 1, ends: [], on }); }
+  assert.deepEqual(a.got, [], 'nobody, itself or no player named');
+  a.receive({ t: 'punch', hit: true, on: 1 });
+  assert.deepEqual([d.last('punch').id, d.last('hit').on, d.last('hit').how], [0, 1, 'punch']);
+  now += 1000;
+  c.receive({ t: 'punch', hit: false });
+  a.receive({ t: 'shoot', w: 0, hits: 1, ends: [], on: 2 });
+  assert.deepEqual([d.last('parry').id, d.last('parry').by], [2, 0]);
+  a.receive({ t: 'coin', i: 0, p: [0, 1, 0], v: [0, 9, 0] });
+  assert.equal(d.last('coin').id, 0);
+  a.receive({ ...state, s: [5, 0, 0, 0, 0, 1.8, 0, 0, 0] });
+  assert.deepEqual([b.last('s').id, b.last('s').g], [0, undefined], 'no hook here');
+});
+test('a slam wave reaches everyone in range', () => {
+  const rooms = createRooms(), any = crowd(rooms), [a, b, c, d] = ['a', 'b', 'c', 'd'].map(any);
+  // a free corner of the map
+  a.at(20, 28); b.at(22, 28); c.at(20, 26); d.at(-20, 28);
+  a.receive({ t: 'slam', fall: 10 });
+  assert.deepEqual([b, c, d].map((p) => !!p.last('push')), [true, true, false]);
+  assert.deepEqual(d.got.filter((m) => m.t === 'hit').map((m) => m.on), [1, 2]);
+  assert.equal(d.last('wave').id, 0);
+});
+test('a free-for-all goes to 15, and the next one starts even if somebody left meanwhile', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+  const any = crowd(createRooms()), [a, b, c] = ['a', 'b', 'c'].map(any);
+  const kill = (on, target) => {
+    a.at(-20); target.at(20);
+    for (let i = 0; i < 2; i++) { t.mock.timers.tick(500); a.receive({ t: 'shoot', w: 0, hits: 2, ends: [], on }); }
+    t.mock.timers.tick(1500);
+  };
+  for (let i = 0; i < 14; i++) kill(1 + i % 2, i % 2 ? c : b);
+  assert.deepEqual([b.last('win'), b.last('score').s], [undefined, { 0: 14, 1: 0, 2: 0 }]);
+  a.at(-20); b.at(20);
+  for (let i = 0; i < 2; i++) { t.mock.timers.tick(500); a.receive({ t: 'shoot', w: 0, hits: 2, ends: [], on: 1 }); }
+  assert.equal(c.last('win').id, 0);
+  c.leave();
+  t.mock.timers.tick(4000);
+  assert.deepEqual([b.last('score').s, b.last('spawn').hp], [{ 0: 0, 1: 0 }, 100]);
 });

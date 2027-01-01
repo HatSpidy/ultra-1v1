@@ -262,9 +262,9 @@ function detailTexture(size = 512) {
 
 // The whole soldier in one material. info: distance to the rim of a plate, to its nearest panel line (both in metres),
 // how dark the paint is (above 0 dark) and how open the place is to light.
-function soldierMaterial(envMap) {
+export function soldierMaterial(envMap, picture = detailTexture()) {
   const uniforms = {
-    detail: { value: detailTexture() }, paint: { value: new THREE.Color() }, cloth: { value: new THREE.Color() }, glow: { value: new THREE.Color() },
+    detail: { value: picture }, paint: { value: new THREE.Color() }, cloth: { value: new THREE.Color() }, glow: { value: new THREE.Color() },
     rim: { value: 1 }, flash: { value: 0 }, gone: { value: 0 },
   };
   const material = new THREE.MeshStandardMaterial({ envMap, envMapIntensity: 0.7 });
