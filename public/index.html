@@ -25,6 +25,7 @@
   @keyframes beat { 0%, 60%, 100% { opacity: .62; } 12% { opacity: 1; } 24% { opacity: .7; } 34% { opacity: .92; } }
 
   #crosshair { left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #000b; }
+  #crosshair.hook { outline: 1.5px solid #7fe0ff; outline-offset: 5px; }
   #hit { left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px; opacity: 0; color: #fff; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
   #hit path { stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; fill: none; }
   #hit .ring { display: none; }
@@ -84,10 +85,8 @@
   #play:hover { background: #ff6a54; }
   .bots { margin-top: 10px; }
   #practice { flex: 1; }
+  #anyone { width: 100%; margin-top: 10px; padding: 12px; }
   .bots select { width: auto; }
-  [data-hosted] .online, [data-hosted] #practice { display: none; }
-  [data-hosted] .bots select { flex: 1; }
-  .loose #game { cursor: none; }
   :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   #status { min-height: 1.5em; margin: 10px 0 6px; color: var(--orange); }
   label { display: flex; justify-content: space-between; margin: 12px 0 4px; font-weight: 600; }
@@ -145,15 +144,16 @@
     <div class="cols">
       <section>
         <button id="play" autofocus>Play</button>
+        <button id="anyone">Play with anyone</button>
         <div class="row bots"><button id="practice">Practice against a bot</button><select id="level" aria-label="Bot difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></div>
         <p id="status" aria-live="polite"></p>
         <div class="pair">
           <div><label for="map">Environment</label><select id="map" aria-describedby="mapnote"></select></div>
-          <div><label for="quality">Graphics</label><select id="quality"><option value="low">Low: fastest</option><option value="high" selected>High</option></select></div>
+          <div><label for="quality">Graphics</label><select id="quality"><option value="auto" selected>Auto: smooth</option><option value="low">Low: fastest</option><option value="high">High</option></select></div>
         </div>
         <p id="mapnote" class="note">Changing the environment restarts the match for both players.</p>
-        <div class="online"><label for="link">Room link: send it to your opponent</label>
-        <div class="row"><input id="link" readonly><button id="copy">Copy</button></div></div>
+        <label for="link">Room link: send it to your opponent</label>
+        <div class="row"><input id="link" readonly><button id="copy">Copy</button></div>
         <label for="sens">Mouse sensitivity<output for="sens"></output></label>
         <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1">
         <label for="fov">Field of view<output for="fov"></output></label>
@@ -170,6 +170,7 @@
           <dt>Slam</dt><dd>Knocks back an opponent standing close by. Jump right after: the longer the drop, the higher you go</dd>
           <dt>Slide, Space</dt><dd>Jump and keep your speed, also off a wall</dd>
           <dt>Shift, Space</dt><dd>Dash jump: far and fast, costs two bars</dd>
+          <dt>E, hold</dt><dd>Grappling hook, on walls or your opponent. Let go to fly on, Space to leap off. A ring around the dot means it will reach</dd>
           <dt>Left mouse</dt><dd>Shoot or slash. The karambit kills from behind</dd>
           <dt>Right mouse</dt><dd>Revolver: toss a coin. Shoot it and the shot jumps to your opponent. More coins, more damage</dd>
           <dt>F</dt><dd>Punch. Just before a shot or slash hits you it parries: no damage, full health and stamina</dd>

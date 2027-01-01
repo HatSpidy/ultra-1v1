@@ -2,6 +2,7 @@ import { HP, WEAPONS, PUNCH, WAVE, COIN, WIN_SCORE, SPAWNS, MAPS, clear, coinLif
 
 // The rules of a match: who is hit, who dies, who wins. Runs in the server for online matches
 // and in the browser for practice against the bot.
+const AWAY_MS = 3000; // how long a seat is kept for someone who was cut off
 const RESPAWN_MS = 1500, REMATCH_MS = 4000;
 const STATE_LEN = 9; // x, y, z, yaw, pitch, height, dashing, sliding, weapon
 
@@ -131,27 +132,46 @@ export function createRooms() {
   }
 
   // Puts a player in a room. deliver(msg) takes the messages for them.
-  // Returns { receive(msg), leave() }, or null when the room is full.
-  function join(code, deliver) {
+  // key: coming back with the same one takes the same seat again, in the middle of the match.
+  // Returns { receive(msg), leave(cutOff) }, or null when the room is full.
+  // The code 'any' plays with whoever is waiting.
+  let lobby = 0;
+  function join(code, deliver, key) {
+    if (code === 'any') {
+      const open = [...rooms].filter(([name]) => name.startsWith('any '));
+      code = (open.find(([, room]) => key && room.some((o) => o.key === key)) ?? open.find(([, room]) => room.length === 1) ?? [`any ${++lobby}`])[0];
+    }
     const room = rooms.get(code) ?? [];
+    const seat = key && room.find((o) => o.key === key);
+    if (seat) {
+      clearTimeout(seat.away);
+      const missed = seat.missed.splice(0);
+      seat.send = deliver;
+      for (const m of [{ t: 'hello', id: seat.id, kept: true }, { t: 'map', i: room.mapId }, { t: 'players', n: room.length }, ...missed]) send(seat, m);
+      return hold(code, room, seat);
+    }
     if (room.length >= 2) return null;
     rooms.set(code, room);
 
-    const p = { send: deliver, id: room[0]?.id === 0 ? 1 : 0, hp: HP, score: 0, dead: false, state: null, next: {}, parryUntil: 0, coins: { n: COIN.max, at: 0 }, air: new Map() };
+    const p = { send: deliver, key, missed: [], id: room[0]?.id === 0 ? 1 : 0, hp: HP, score: 0, dead: false, state: null, next: {}, parryUntil: 0, coins: { n: COIN.max, at: 0 }, air: new Map() };
     room.push(p);
     room.mapId ??= 0;
     send(p, { t: 'hello', id: p.id });
     send(p, { t: 'map', i: room.mapId });
     all(room, { t: 'players', n: room.length });
     newMatch(room);
-
+    return hold(code, room, p);
+  }
+  function hold(code, room, p) {
+    const mine = p.send; // another connection may take this seat over
     return {
       receive(m) {
+        if (p.send !== mine) return;
         if (m?.t === 's') {
           if (p.dead || !Array.isArray(m.s) || m.s.length !== STATE_LEN || !m.s.every(Number.isFinite)) return;
           p.state = m.s;
           const foe = room.find((o) => o !== p);
-          if (foe) send(foe, { t: 's', s: m.s, ...(Number.isFinite(m.c) && { c: m.c }) }); // c: the sender's clock
+          if (foe) send(foe, { t: 's', s: m.s, ...(Number.isFinite(m.c) && { c: m.c }), ...(Array.isArray(m.g) && m.g.length === 3 && m.g.every(Number.isFinite) && { g: m.g }) }); // c: the sender's clock, g: where their hook holds
         } else if (m?.t === 'shoot') shoot(room, p, m);
         else if (m?.t === 'punch') punch(room, p, m);
         else if (m?.t === 'slam') wave(room, p, m);
@@ -162,15 +182,21 @@ export function createRooms() {
           newMatch(room);
         }
       },
-      leave() {
-        room.splice(room.indexOf(p), 1);
-        clearTimeout(p.timer);
-        clearTimeout(room.timer);
-        if (!room.length) return rooms.delete(code);
-        all(room, { t: 'players', n: 1 });
-        newMatch(room);
+      leave(cutOff) {
+        if (p.send !== mine) return;
+        p.send = (m) => { if (m.t !== 's') p.missed.push(m); };
+        if (cutOff && p.key) p.away = setTimeout(empty, AWAY_MS);
+        else empty();
       },
     };
+    function empty() {
+      room.splice(room.indexOf(p), 1);
+      clearTimeout(p.timer);
+      clearTimeout(room.timer);
+      if (!room.length) return rooms.delete(code);
+      all(room, { t: 'players', n: 1 });
+      newMatch(room);
+    }
   }
   return { join };
 }

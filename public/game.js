@@ -8,26 +8,28 @@ import { createView } from './view.js';
 import { hud } from './hud.js';
 import { sfx } from './sfx.js';
 import { practiceLink } from './bot.js';
-import { peerLink } from './peer.js';
-import { store } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const view = createView(canvas);
+// the graphics driver gave up: say so instead of showing a dead picture
+canvas.addEventListener('webglcontextlost', () => {
+  localStorage.setItem('quality', 'low');
+  document.exitPointerLock();
+  hud.status('The graphics card stopped. Reload the page: graphics are now set to Low.');
+});
 const DT = 1 / 120;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const camera = createCamera(() => calm.matches);
 const shake = (amount) => { if (!calm.matches) view.shake(amount); };
 
 // ---------- room ----------
-const hosted = !!document.querySelector('[data-hosted]'); // a plain web page without our server: practice only
 const url = new URL(location.href);
-const direct = !!document.querySelector('[data-direct]'); // plain web hosting: the two browsers connect to each other
 let room = url.searchParams.get('room');
 if (!/^[a-z0-9]{1,12}$/.test(room ?? '')) {
   room = Math.random().toString(36).slice(2, 8);
   url.searchParams.set('room', room);
-  if (!hosted) history.replaceState(null, '', url);
+  history.replaceState(null, '', url);
 }
 $('link').value = url.href;
 $('copy').onclick = async () => {
@@ -39,13 +41,13 @@ $('copy').onclick = async () => {
 // ---------- settings ----------
 function setting(id, apply) {
   const el = $(id);
-  el.value = store.get(id) ?? el.value;
+  el.value = localStorage.getItem(id) ?? el.value;
   apply(Number(el.value));
-  el.oninput = () => { store.set(id, el.value); apply(Number(el.value)); };
+  el.oninput = () => { localStorage.setItem(id, el.value); apply(Number(el.value)); };
 }
 let sens = 1;
-$('level').value = store.get('level') ?? 'normal';
-$('level').onchange = () => store.set('level', $('level').value);
+$('level').value = localStorage.getItem('level') ?? 'normal';
+$('level').onchange = () => localStorage.setItem('level', $('level').value);
 setting('sens', (v) => { sens = v; });
 setting('fov', (v) => view.setFov(v));
 setting('vol', (v) => sfx.volume(v));
@@ -62,48 +64,45 @@ let myId = null, foeHere = false, foeDead = false;
 const foe = createSnapshots(); // the opponent's recent states
 const ready = WEAPONS.map(() => 0);
 let punchReady = 0, frozen = -1000; // frozen: when a parry stopped the picture
+let foeHook = null, hookedFoe = false; // where the opponent's hook holds; is mine on the opponent?
 let coins = [], purse = { n: COIN.max, at: 0 }, nextCoin = 0; // coins in the air: { i, mine, born, life, p, v }
 const keys = new Set();
-let pressed = { jump: false, dash: false, slide: false };
+let pressed = { jump: false, dash: false, slide: false, hook: false };
 let firing = false, tossing = false;
 // The last press of fire and punch: { at, w, seen }. It is kept for a moment, so one shorter than a frame
 // or just before the cooldown ends still counts.
 let clicked = null, punching = null;
 const PRESS = 150;
 const press = () => ({ at: performance.now(), w: weapon, seen: false });
-let loose = false; // playing without a captured mouse, where the browser refuses it
-const playing = () => loose || document.pointerLockElement === canvas;
+const playing = () => document.pointerLockElement === canvas;
 
 // ---------- input ----------
-const release = () => { keys.clear(); firing = tossing = false; clicked = punching = null; pressed = { jump: false, dash: false, slide: false }; };
+const release = () => { keys.clear(); firing = tossing = false; clicked = punching = null; pressed = { jump: false, dash: false, slide: false, hook: false }; };
+// Browsers refuse for about a second after Esc, so keep asking for a moment.
 async function lock() {
   sfx.unlock();
-  try { await canvas.requestPointerLock({ unadjustedMovement: true }); }
-  catch {
-    // raw mouse input is not available everywhere
-    try { await canvas.requestPointerLock(); } catch { return setLoose(true); }
+  let raw = true; // raw mouse input is not available everywhere
+  for (let i = 0; i < 12 && !playing(); i++) {
+    try { await canvas.requestPointerLock(raw ? { unadjustedMovement: true } : undefined); }
+    catch (e) {
+      if (e.name === 'NotSupportedError') { raw = false; continue; }
+      hud.status('Waiting for the mouse...');
+    }
+    await new Promise((r) => setTimeout(r, 200));
   }
-  setTimeout(() => { if (!document.pointerLockElement && !$('menu').hidden) setLoose(true); }, 700); // refused without a word
+  if (!playing()) hud.status('Your browser did not hand over the mouse. Click Play again.');
+  else showStatus();
 }
-function setLoose(on) {
-  if (loose === on) return;
-  loose = on;
-  edge = 0;
-  document.body.classList.toggle('loose', on);
-  release();
-  hud.menu(!on, 'Resume');
-}
-let edge = 0; // -1 to 1: a free mouse resting at the side of the window keeps turning
-$('play').onclick = () => { if (hosted) setPractice(true); lock(); };
-$('practice').onclick = () => { setPractice(!practice); if (practice) lock(); };
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) setLoose(false); release(); hud.menu(!playing(), 'Resume'); });
+$('play').onclick = lock;
+$('anyone').onclick = () => { setMode(mode === 'anyone' ? 'room' : 'anyone'); if (mode === 'anyone') lock(); };
+$('practice').onclick = () => { setMode(mode === 'practice' ? 'room' : 'practice'); if (mode === 'practice') lock(); };
+document.addEventListener('pointerlockchange', () => { release(); hud.menu(!playing(), 'Resume'); });
 window.addEventListener('blur', release);
 
-const ACTIONS = { Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyC: 'slide' };
+const ACTIONS = { Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyC: 'slide', KeyE: 'hook' };
 document.addEventListener('keydown', (e) => {
   if (!playing()) return;
   e.preventDefault();
-  if (loose && e.code === 'Escape') return setLoose(false);
   if (e.repeat) return;
   keys.add(e.code);
   if (ACTIONS[e.code]) pressed[ACTIONS[e.code]] = true;
@@ -117,7 +116,6 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => keys.delete(e.code));
 document.addEventListener('mousemove', (e) => {
   if (!playing()) return;
-  if (loose) { const x = e.clientX / innerWidth * 2 - 1; edge = Math.sign(x) * Math.max(0, Math.abs(x) - 0.8) * 5; }
   yaw -= e.movementX * 0.002 * sens;
   pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * 0.002 * sens));
 });
@@ -138,17 +136,19 @@ function pick(i) {
 }
 
 // ---------- network ----------
-let ws;
-const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
+let ws, mode = 'room'; // 'room': by link, 'anyone': whoever is waiting, 'practice': the bot
+const send = (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
 MAPS.forEach((m, i) => $('map').add(new Option(m.name, i)));
 $('map').onchange = () => send({ t: 'map', i: Number($('map').value) });
 // c: the moment this state belongs to, so the other side can replay it evenly
 function sendState() {
   const n = (v) => +v.toFixed(3);
-  send({ t: 's', s: [n(me.x), n(me.y), n(me.z), n(yaw), n(pitch), me.h, me.dash > 0 ? 1 : 0, me.sliding ? 1 : 0, weapon], c: +(last - acc * 1000).toFixed(1) });
+  send({ t: 's', s: [n(me.x), n(me.y), n(me.z), n(yaw), n(pitch), me.h, me.dash > 0 ? 1 : 0, me.sliding ? 1 : 0, weapon], ...(me.hook && { g: me.hook.map(n) }), c: +(last - acc * 1000).toFixed(1) });
 }
 // for moves the server checks against where we are right now
 const act = (m) => { sendState(); send(m); };
+const showStatus = () => hud.status(mode === 'practice' ? 'Practice match against the bot' : myId === null ? 'Connecting...' : foeHere ? 'Opponent connected'
+  : mode === 'anyone' ? 'Looking for an opponent. Warm up until someone joins.' : 'Waiting for an opponent. Send them the link.');
 const on = {
   hello(m) { myId = m.id; },
   map(m) {
@@ -159,7 +159,7 @@ const on = {
   players(m) {
     foeHere = m.n === 2;
     foe.reset();
-    hud.status(practice ? 'Practice match against the bot' : foeHere ? 'Opponent connected' : 'Waiting for an opponent. Send them the link.');
+    showStatus();
   },
   score(m) { hud.setScore(m.s[myId] ?? 0, m.s[1 - myId] ?? 0); },
   spawn(m) {
@@ -170,7 +170,7 @@ const on = {
     me = newPlayer(s);
     prev = { ...me };
     yaw = s.yaw; pitch = 0; dead = false; over = false;
-    pressed = { jump: false, dash: false, slide: false }; // drop taps made while dead
+    pressed = { jump: false, dash: false, slide: false, hook: false }; // drop taps made while dead
     sendState(); // a hidden tab draws no frames, but must still appear in the arena
     hud.setHp(HP);
     hud.message(foeHere ? 'FIGHT' : 'WARM UP', 900);
@@ -178,6 +178,7 @@ const on = {
   s(m) {
     const [x, y, z, sy, sp, h, dash, slide, w] = m.s;
     foe.push({ x, y, z, yaw: sy, pitch: sp, h, dash, slide, weapon: w }, m.c, performance.now());
+    foeHook = m.g ?? null;
   },
   shot(m) {
     if (WEAPONS[m.w].range) { view.slash(false); sfx.play('slash', foeNow()); return; }
@@ -261,30 +262,69 @@ const on = {
     if (m.id === myId) sfx.play('win');
   },
 };
-let practice = hosted;
-function setPractice(on) {
-  if (practice === on) return;
-  practice = on;
-  $('practice').textContent = on ? 'Back to online' : 'Practice against a bot';
-  const old = ws;
-  myId = null;
-  foe.reset();
+function setMode(next) {
+  mode = next;
+  $('practice').textContent = mode === 'practice' ? 'Leave practice' : 'Practice against a bot';
+  $('anyone').textContent = mode === 'anyone' ? 'Back to my room' : 'Play with anyone';
+  leave();
   connect();
-  old.close();
 }
-function connect() {
-  const mine = ws = practice ? practiceLink({ level: () => $('level').value, active: playing, map: Number($('map').value) }) : direct ? peerLink({ room }) : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?room=${room}`);
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); on[m.t]?.(m); };
-  ws.onclose = (e) => {
-    if (mine !== ws) return; // we moved on to another one
-    foeHere = false;
-    foe.reset();
-    // full right after a drop means our own old connection is still being cleared: keep trying
-    if (e.code === 4001 && myId === null) return hud.status('This room is full. Remove ?room=... from the address for a new one.');
-    if (myId === null) hud.status(e.code === 4002 ? 'Found the room, but your networks will not connect directly. Trying again...' : 'Connecting...');
-    else { hud.status('Connection lost. Reconnecting...'); hud.message('CONNECTION LOST', 0); }
-    setTimeout(connect, 1500);
+const key = Math.random().toString(36).slice(2); // takes our seat back after a cut in the line
+let changing = 0;
+function leave() {
+  clearTimeout(changing);
+  const old = ws;
+  ws = null;
+  old?.close();
+  myId = null;
+  foeHere = false;
+  foe.reset();
+  showStatus();
+}
+// spare: a second line beside the one in use. It only takes over if it leads to the same match, or to an opponent.
+function connect(spare = false) {
+  const mine = mode === 'practice' ? practiceLink({ level: () => $('level').value, active: playing, map: Number($('map').value) })
+    : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${mode === 'anyone' ? 'any' : room}&key=${key}`);
+  if (!spare) ws = mine;
+  let early = [], kept = false;
+  const hear = (m) => on[m.t]?.(m);
+  mine.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (!early) { if (mine === ws) hear(m); return; }
+    early.push(m);
+    if (m.t === 'hello') kept = m.kept;
+    if (m.t !== 'players') return;
+    if (mine !== ws) {
+      if (!kept && m.n < 2) return mine.close();
+      const old = ws;
+      ws = mine;
+      old?.close();
+    }
+    early.forEach(hear);
+    early = null;
+    plan();
   };
+  mine.onclose = (e) => {
+    if (mine !== ws) return;
+    if (e.code === 4001 && myId === null) return hud.status('This room is full. Remove ?room=... from the address for a new one.');
+    hud.status('Connection lost. Reconnecting...');
+    if (foeHere) hud.message('RECONNECTING', 1500);
+    ws = null;
+    changing = setTimeout(connect, 300 + Math.random() * 700);
+  };
+}
+// Vercel ends every connection after 5 minutes, so move to a new one before that. And when nobody is here yet,
+// look again now and then: Vercel may have put the opponent on another copy of the server.
+function plan() {
+  clearTimeout(changing);
+  if (mode === 'practice') return;
+  const since = performance.now();
+  const check = () => {
+    const age = performance.now() - since;
+    if (ws && (age > 240000 || (!foeHere && age > 8000))) connect(true);
+    changing = setTimeout(check, 8000 + Math.random() * 4000);
+  };
+  changing = setTimeout(check, 8000);
 }
 connect();
 
@@ -373,14 +413,25 @@ function punch(now, eye, frame) {
   return true;
 }
 
+// ---------- hook ----------
+const chest = (f) => f && [f.x, f.y + f.h * 0.6, f.z];
+// what the hook would catch, straight ahead: { at, foe } or nothing in reach
+function aimHook() {
+  const cp = Math.cos(pitch), eye = [me.x, me.y + me.h - 0.2, me.z], d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
+  const { dist, hit } = shootRay(eye, d, foeNow());
+  if (dist > M.HOOK_RANGE || dist < M.HOOK_NEAR) return {};
+  return hit ? { at: chest(foeNow()), foe: true } : { at: eye.map((e, i) => e + d[i] * dist) };
+}
+const canHook = () => mode !== 'anyone'; // strangers play without it
+const hookPoint = () => aimHook().at;
+
 // ---------- loop ----------
-let last = performance.now(), acc = 0, sentAt = 0;
+let last = performance.now(), acc = 0, sentAt = 0, drawn = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   acc += dt;
-  if (loose) yaw -= edge * 3 * dt;
   foe.update(now);
   const held = [...keys]; // in press order: of two opposite keys the newest wins
   const axis = (a, b) => Math.sign(held.indexOf(a) - held.indexOf(b));
@@ -390,8 +441,9 @@ function frame(now) {
     prev = { ...me };
     if (dead) { camera.step(me, [], { strafe: 0, yaw, fall: 0, climbed: 0 }, DT); continue; }
     const fall = -me.vy;
-    const events = step(me, { f, r, yaw, ...pressed, jump: pressed.jump || (keys.has('Space') && me.ground), slideHeld: keys.has('KeyC') }, DT);
-    pressed = { jump: false, dash: false, slide: false };
+    const events = step(me, { f, r, yaw, ...pressed, jump: pressed.jump || (keys.has('Space') && me.ground), slideHeld: keys.has('KeyC'), hook: pressed.hook && canHook() && hookPoint(), hookHeld: keys.has('KeyE') }, DT);
+    if (hookedFoe && me.hook) me.hook = chest(foeNow()) ?? me.hook;
+    pressed = { jump: false, dash: false, slide: false, hook: false };
     camera.step(me, events, { strafe: r, yaw, fall, climbed: me.y - prev.y }, DT);
     for (const e of events) {
       sfx.play(e, e === 'land' ? { gain: Math.min(1.6, 0.4 + fall / 30) } : undefined);
@@ -399,6 +451,7 @@ function frame(now) {
       if (e === 'land') view.fx.land(me.x, me.y, me.z, fall);
       if (e === 'jump' || e === 'wallJump') view.fx.land(me.x, prev.y, me.z, 9);
       if (e === 'step') prev.y = me.y; // the camera glides up the ledge
+      if (e === 'hook') { hookedFoe = !!aimHook().foe; view.toss(); shake(0.08); }
       if (e === 'slamLand') {
         shake(0.6);
         const drop = me.slamFrom - me.y;
@@ -433,13 +486,21 @@ function frame(now) {
   hud.setStamina(me.stamina);
   hud.setSpeed(speed);
   hud.setCoins(refill(purse, now));
+  hud.hook(playing() && canHook() && !me.hook && me.hookWait <= 0 && !!hookPoint());
+  {
+    const sy = Math.sin(yaw), cy = Math.cos(yaw), f = foeNow();
+    view.fx.rope(0, [eye[0] - cy * 0.3 - sy * 0.5, eye[1] - 0.3, eye[2] + sy * 0.3 - cy * 0.5], dead ? null : me.hook, dt);
+    view.fx.rope(1, f ? [f.x, f.y + f.h * 0.7, f.z] : [0, 0, 0], f && foeHook, dt);
+  }
   view.fx.wind(eye[0], eye[1], eye[2], me.vx, me.vy, me.vz, dt);
   if (me.sliding) view.fx.slide(mix('x'), mix('y'), mix('z'), me.vx, me.vz, dt, !me.ground);
-  const cam = { x: eye[0], y: eye[1], z: eye[2], yaw, pitch, roll, speed, weapon, ground: me.ground, slide: me.sliding, dash: me.dash > 0, vx: me.vx, vy: me.vy, vz: me.vz }, them = foeNow();
+  const cam = { active: playing(), x: eye[0], y: eye[1], z: eye[2], yaw, pitch, roll, speed, weapon, ground: me.ground, slide: me.sliding, dash: me.dash > 0, vx: me.vx, vy: me.vy, vz: me.vz }, them = foeNow();
   sfx.update(cam, dt);
   sfx.foe(them, dt);
+  // Nobody sees more than about 150 frames a second, and the menu needs only a few: the graphics card may rest.
+  drawn += dt;
   // a parry shows one bright frame, then holds it for a moment. Only the picture stops: the game runs on
-  if (now - frozen < 17 || now - frozen > 97) view.render(cam, them, dt);
+  if (drawn > (playing() ? 1 / 150 : 1 / 20) && (now - frozen < 17 || now - frozen > 97)) { view.render(cam, them, drawn); drawn = 0; }
 
   if (now - sentAt > 1000 / 60 - 2 && !dead) {
     sentAt = Math.max(sentAt + 1000 / 60, now - 1000 / 60); // 60 a second on average at any refresh rate

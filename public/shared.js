@@ -87,6 +87,7 @@ export const M = {
   WALL_JUMPS: 3, WALL_PUSH: 17, WALL_SLIDE: 6, WALL_RIDE: 10, WALL_REACH: 0.4, WALL_COYOTE: 0.1, WALL_LOCK: 0.15,
   STEP: 0.5, CORNER: 0.25,
   COYOTE: 0.1, BUFFER: 0.12,
+  HOOK_RANGE: 42, HOOK_SPEED: 40, HOOK_PULL: 130, HOOK_TIME: 1.8, HOOK_WAIT: 1.2, HOOK_JUMP: 13, HOOK_NEAR: 2.2,
 };
 
 export const newPlayer = (s) => ({
@@ -95,6 +96,7 @@ export const newPlayer = (s) => ({
   dash: 0, dirX: 0, dirZ: 0, sliding: false, slideSpeed: 0,
   slam: false, slamFrom: 0, slamT: 0, slamBoost: 0, slamKeep: 0, slamStore: 0,
   dashBuffer: 0, wallT: 0, wallX: 0, wallZ: 0, wallLock: 0, // the last wall touched, and time since
+  hook: null, hookT: 0, hookWait: 0, // where the hook holds, for how long already, time until the next throw
 });
 
 const overlaps = (x, y, z, h, b) =>
@@ -152,7 +154,14 @@ function wallNormal(p) {
 const slamBoost = (p) => Math.min(20, (p.slamFrom - p.y) * 1.2);
 const floorWithin = (p, d) => blocked(p.x, p.y - d, p.z, d);
 
-// input: { f, r, yaw, jump, dash, slide, slideHeld }. jump/dash/slide are true only on the press.
+// Lets go of the hook. The speed stays.
+function unhook(p, events) {
+  p.hook = null;
+  p.hookWait = M.HOOK_WAIT;
+  events.push('unhook');
+}
+
+// input: { f, r, yaw, jump, dash, slide, slideHeld, hook, hookHeld }. hook: the point a thrown hook lands on, only on the press. jump/dash/slide are true only on the press.
 // Returns the names of things that happened, for sound and camera effects.
 export function step(p, input, dt) {
   const events = [];
@@ -163,6 +172,25 @@ export function step(p, input, dt) {
   if (len) { wx /= len; wz /= len; }
   const aim = () => { p.dirX = len ? wx : -sin; p.dirZ = len ? wz : -cos; };
   const pace = Math.hypot(p.vx, p.vz);
+
+  p.hookWait -= dt;
+  if (input.hook && !p.hook && p.hookWait <= 0) {
+    p.hook = input.hook;
+    p.hookT = 0;
+    p.dash = 0;
+    p.vy = Math.max(p.vy, p.ground ? 7 : 0); // off the floor, or out of the fall
+    events.push('hook');
+  }
+  if (p.hook) {
+    p.ground = p.sliding = p.slam = false;
+    p.coyote = 0;
+    if (input.jump && p.wallT <= 0) { // a jump lets go upwards
+      p.vy = Math.max(p.vy, 0) * 0.6 + M.HOOK_JUMP;
+      input = { ...input, jump: false };
+      events.push('jump');
+      unhook(p, events);
+    } else if (!input.hookHeld) unhook(p, events);
+  }
 
   if (!p.sliding) p.stamina = Math.min(M.STAMINA, p.stamina + M.STAMINA_REGEN * dt);
   p.coyote = p.ground ? M.COYOTE : p.coyote - dt;
@@ -193,7 +221,7 @@ export function step(p, input, dt) {
     events.push('slamStart');
   }
   // a fresh press also works during a dash and just after leaving a ledge
-  if (input.slideHeld && !p.sliding && (input.slide ? p.coyote > 0 : p.ground && p.dash <= 0)) {
+  if (input.slideHeld && !p.sliding && !p.hook && (input.slide ? p.coyote > 0 : p.ground && p.dash <= 0)) {
     p.sliding = true;
     // only a dash jump may carry the speed of a dash
     p.slideSpeed = p.dash > 0 ? M.SLIDE_SPEED : Math.max(M.SLIDE_SPEED, Math.min(M.DASH_JUMP_SPEED, pace));
@@ -207,7 +235,7 @@ export function step(p, input, dt) {
   if (p.ground) p.wallT = 0;
   if (wall) { p.wallT = M.WALL_COYOTE; [p.wallX, p.wallZ] = wall; }
   // holding slide while moving along a wall rides it
-  if (wall && !(wall[0] && wall[1]) && input.slideHeld && !p.sliding && !p.slam && p.dash <= 0) {
+  if (wall && !(wall[0] && wall[1]) && input.slideHeld && !p.sliding && !p.slam && !p.hook && p.dash <= 0) {
     const along = p.vz * wall[0] - p.vx * wall[1];
     if (Math.abs(along) > M.WALL_RIDE && p.vx * wall[0] + p.vz * wall[1] < 0.1) {
       p.sliding = true;
@@ -265,11 +293,29 @@ export function step(p, input, dt) {
     }
   }
 
+  if (p.hook && (p.dash > 0 || p.slam || events.includes('wallJump'))) unhook(p, events);
+
   if (p.dash > 0) {
     p.dash -= dt;
     // full speed first, then an even slowdown
     const s = M.WALK + (M.DASH_SPEED - M.WALK) * Math.max(0, Math.min(1, p.dash / M.DASH_EASE));
     p.vx = p.dirX * s; p.vz = p.dirZ * s; p.vy = 0;
+  } else if (p.hook) {
+    const d = [p.hook[0] - p.x, p.hook[1] - p.y - p.h / 2, p.hook[2] - p.z], far = Math.hypot(...d);
+    p.hookT += dt;
+    if (far < M.HOOK_NEAR || p.hookT > M.HOOK_TIME) {
+      if (p.hook[1] > p.y) p.vy = Math.max(p.vy, 9); // carries you over the edge you aimed at
+      unhook(p, events);
+    } else {
+      // pulled along the rope; what is left of sideways speed swings out, and the keys bend the path
+      const k = 1 - Math.exp(-5 * dt), at = (p.vx * d[0] + p.vy * d[1] + p.vz * d[2]) / far;
+      const pull = Math.min(M.HOOK_PULL * dt, Math.max(0, M.HOOK_SPEED - at));
+      for (const [i, v] of ['vx', 'vy', 'vz'].entries()) {
+        const n = d[i] / far;
+        p[v] += n * pull - (p[v] - n * at) * k;
+      }
+      p.vx += wx * 30 * dt; p.vz += wz * 30 * dt;
+    }
   } else if (p.slam) {
     p.vx = p.vz = 0;
     p.vy = -M.SLAM_SPEED;
@@ -361,6 +407,7 @@ export function shove(p, v) {
   p.vx += v[0]; p.vy = v[1]; p.vz += v[2];
   p.dash = p.coyote = p.buffer = p.dashBuffer = p.wallT = p.wallLock = p.slamStore = 0;
   p.ground = p.sliding = p.slam = false;
+  if (p.hook) { p.hook = null; p.hookWait = M.HOOK_WAIT; }
 }
 
 // Are these feet on or just above a floor?

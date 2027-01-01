@@ -53,7 +53,7 @@ export function createPost(renderer) {
   const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   black.needsUpdate = true;
   const size = new THREE.Vector2();
-  let picture = null, blurs = [], high = true;
+  let picture = null, blurs = [], high = true, smooth = 4;
 
   function pass(material, target) {
     mesh.material = material;
@@ -63,7 +63,7 @@ export function createPost(renderer) {
   function resize() {
     renderer.getDrawingBufferSize(size);
     picture?.dispose(); blurs.forEach((b) => b.dispose());
-    picture = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: high ? 4 : 2, depthBuffer: true });
+    picture = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: smooth, depthBuffer: true });
     blurs = [];
     for (let i = 0, w = size.x, h = size.y; high && i < LEVELS; i++) {
       w = Math.max(1, w >> 1); h = Math.max(1, h >> 1);
@@ -72,7 +72,8 @@ export function createPost(renderer) {
   }
   return {
     resize,
-    setQuality(name) { high = name !== 'low'; resize(); },
+    // glow: with the light around bright things. samples: for smooth edges
+    setQuality(glow, samples) { high = glow; smooth = samples; resize(); },
     begin() { renderer.setRenderTarget(picture); renderer.clear(); },
     // draws the finished picture on the canvas
     end({ exposure = 1, glow = 0.5, tint, time = 0 }) {

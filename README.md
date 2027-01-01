@@ -4,9 +4,7 @@ A fast 1v1 arena shooter for the browser: slides, slams, wall jumps, coin ricoch
 
 ## Put it online
 
-Vercel: run `npx vercel --prod` in this folder, or import the repository at https://vercel.com/new. There the two browsers connect straight to each other, introduced by the public [PeerJS](https://peerjs.com) server. Some strict networks block that.
-
-With a real server instead: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/HatSpidy/ultra-1v1)
+Run `npx vercel --prod` in this folder, or import the repository at https://vercel.com/new. The pages are static, the matches run in one Vercel Function (`api/ws.js`) in Mumbai: change `regions` in `vercel.json` to the one nearest to the players.
 
 ## Play on your own computer
 

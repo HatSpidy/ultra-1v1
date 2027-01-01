@@ -130,6 +130,8 @@ const RECIPES = {
   slash: [0.36, 3, (b) => { whoosh(b, { gain: 1, long: 0.24, from: 500, peak: 1900 }); ring(b, { at: 0.07, gain: 0.03, base: 4300, parts: [1, 1.51, 2.2], fall: 0.1, rise: 0.02 }); }],
   spin: [0.17, 3, (b) => { whoosh(b, { gain: 0.55, long: 0.12, from: 1500, peak: 4200 }); clack(b, 0.088, 0.24, 3400, 0.018); }],
   flick: [0.13, 3, (b) => { clack(b, 0, 0.55, 3900, 0.02); clack(b, 0.031, 1, 2700, 0.028); }],
+  hook: [0.4, 3, (b) => { clack(b, 0, 0.7, 2300, 0.02); whoosh(b, { gain: 0.8, long: 0.2, from: 700, peak: 2600 }); clack(b, 0.11, 1, 1500, 0.03); ring(b, { at: 0.11, gain: 0.16, base: 1900, parts: [1, 1.47, 2.3], fall: 0.05 }); }],
+  unhook: [0.2, 2, (b) => { whoosh(b, { gain: 0.5, long: 0.12, from: 1800, peak: 700 }); clack(b, 0.05, 0.6, 2600, 0.02); }],
   stab: [0.42, 3, (b) => { // the blade goes in
     hiss(b, { gain: 1.3, fall: 0.012, lo: [500, 500], hi: [8000, 3500] });
     thump(b, { gain: 0.5, from: 230, to: 96, bend: 0.016, fall: 0.035, drive: 2 });
@@ -214,7 +216,7 @@ const RECIPES = {
 // how loud each one peaks (the rest of the game is mixed against a gunshot at 1), and how much room it gets
 const LEVEL = {
   shot0: 0.86, shot1: 1, rack: 0.34, rackBack: 0.3, rackForward: 0.34, cock: 0.18, foeShot: 0.95, empty: 0.2, swap: 0.2, casing: 0.13, shell: 0.15, impact: 0.5, slash: 0.34, spin: 0.14, flick: 0.17,
-  stab: 0.72, hit: 0.62, head: 0.7, hurt: 0.7, punch: 0.4, punchHit: 0.85, parry: 0.9, coin: 0.2, ricochet: 0.36, dash: 0.42, slide: 0.36,
+  hook: 0.34, unhook: 0.14, stab: 0.72, hit: 0.62, head: 0.7, hurt: 0.7, punch: 0.4, punchHit: 0.85, parry: 0.9, coin: 0.2, ricochet: 0.36, dash: 0.42, slide: 0.36,
   jump: 0.28, wallJump: 0.36, land: 0.42, step: 0.2, slamStart: 0.36, slamLand: 0.95, wave: 0.7, kill: 0.8, die: 0.8, win: 0.6, rank: 0.2,
 };
 const ROOM = { shot0: 0.34, shot1: 0.4, foeShot: 0.45, slamLand: 0.35, wave: 0.3, parry: 0.4, ricochet: 0.4, kill: 0.3, impact: 0.3, coin: 0.25, win: 0.4, die: 0.4, casing: 0.3 };

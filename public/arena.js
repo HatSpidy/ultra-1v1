@@ -55,7 +55,7 @@ function drawSigns(g) {
 }
 
 // ---------- pictures ----------
-const loaded = new Map(); // url -> promise, kept for the next visit to a map
+const loaded = new Map(); // file -> promise, for the arena in use
 const bitmaps = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 function picture(file, color, version = 1) {
   if (!loaded.has(file)) {
@@ -68,6 +68,11 @@ function picture(file, color, version = 1) {
     }).catch((e) => { loaded.delete(file); throw e; }));
   }
   return loaded.get(file);
+}
+// An arena's pictures take tens of megabytes on the graphics card, so they go when it goes.
+function dropPictures() {
+  for (const p of loaded.values()) p.then((t) => { t.dispose(); t.image.close(); }, () => {});
+  loaded.clear();
 }
 const dot = (r, g, b) => {
   const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
@@ -317,7 +322,7 @@ export function buildArena(map, index, renderer, low, changed) {
       changed();
     }
     const jobs = [];
-    for (const [name, def] of Object.entries(surfaces)) if (def.tex) for (const kind of ['d', 'n', 'a']) jobs.push([materials[name], def, kind]);
+    for (const [name, def] of Object.entries(surfaces)) if (def.tex) for (const kind of low ? ['d'] : ['d', 'n', 'a']) jobs.push([materials[name], def, kind]);
     jobs.sort((a, b) => 'dna'.indexOf(a[2]) - 'dna'.indexOf(b[2]));
     const files = jobs.map(([, def, kind]) => picture(`${def.tex}_${kind}`, kind === 'd'));
     files.forEach((f) => f.catch(() => {}));
@@ -333,6 +338,16 @@ export function buildArena(map, index, renderer, low, changed) {
 
   // What the surfaces reflect: walls, lamps and sky, seen from the middle.
   let env = null, metal = null;
+  // the triangles along the walls come first in every mesh, so the middle can be left out
+  const rims = meshes.map(({ geometry: { index, attributes: { position: p } } }) => {
+    const edge = [], inner = [];
+    for (let i = 0; i < index.count; i += 3) {
+      const v = index.getX(i);
+      (Math.max(Math.abs(p.getX(v)), Math.abs(p.getZ(v))) > 30.9 ? edge : inner).push(v, index.getX(i + 1), index.getX(i + 2));
+    }
+    index.array.set(edge.concat(inner));
+    return edge.length;
+  });
   const panels = new THREE.Group(), box = own(new THREE.BoxGeometry(1, 1, 1));
   for (const [x, y, z, w, h, d, power, from] of [[0, 6, 0, 6, 0.1, 3, 2.6, 0], [-6, 2, 2, 0.1, 3, 5, 1.6, 2], [6, 1, -2, 0.1, 5, 1, 2, 1], [0, 1, 7, 5, 1, 0.1, 1.2, 1], [-5, 3, -5, 4, 0.5, 4, 2.6, 0]]) {
     const light = [scene.ambient[0], [1, 1, 1.15], scene.sun.color][from];
@@ -345,22 +360,13 @@ export function buildArena(map, index, renderer, low, changed) {
     // everything else in the world stays out of the picture
     for (const o of world.children) if (o !== group && o.visible && !o.isLight) { hidden.push(o); o.visible = false; }
     barrier.visible = false;
-    const inner = [];
-    for (const m of meshes) { // the pieces in the middle would block the view
-      const { index: all } = m.geometry, p = m.geometry.attributes.position, keep = [];
-      for (let i = 0; i < all.count; i += 3) {
-        const v = all.getX(i);
-        if (Math.max(Math.abs(p.getX(v)), Math.abs(p.getZ(v))) > 30.9) keep.push(v, all.getX(i + 1), all.getX(i + 2));
-      }
-      inner.push([m, m.geometry.index]);
-      m.geometry.setIndex(keep);
-    }
+    meshes.forEach((m, i) => m.geometry.setDrawRange(0, rims[i])); // the pieces in the middle would block the view
     const view = { size: 256, position: new THREE.Vector3(0, CAPTURE, 0) }, next = pmrem.fromScene(world, 0, 0.5, 500, view);
     // weapons and armour also get a few bright panels, which show the shape of polished metal
     world.add(panels);
     const shiny = pmrem.fromScene(world, 0.02, 0.5, 500, view);
     world.remove(panels);
-    for (const [m, old] of inner) m.geometry.setIndex(old);
+    for (const m of meshes) m.geometry.setDrawRange(0, Infinity);
     hidden.forEach((o) => { o.visible = true; });
     barrier.visible = true;
     pmrem.dispose();
@@ -391,5 +397,5 @@ export function buildArena(map, index, renderer, low, changed) {
     }
     return true;
   }
-  return { group, scene, ready, capture, touch, dispose() { gone = true; env?.dispose(); metal?.dispose(); trash.forEach((x) => x.dispose()); } };
+  return { group, scene, ready, capture, touch, dispose() { gone = true; env?.dispose(); metal?.dispose(); trash.forEach((x) => x.dispose()); dropPictures(); } };
 }

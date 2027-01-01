@@ -23,7 +23,12 @@ function drawGlow(g, size) {
 export function createView(canvas) {
   // post.js smooths edges, so the canvas itself does not need to
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  let low = localStorage.getItem('quality') === 'low';
+  const saved = localStorage.getItem('quality');
+  let auto = saved !== 'low' && saved !== 'high';
+  const card = renderer.getContext().getParameter(renderer.getContext().getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? 7937);
+  const weak = /intel(?!.*arc)|radeon\(tm\)( vega \d+)? graphics|swiftshader|basic render|mali|adreno|gt ?[67]\d\d|mx\d/i.test(card); // graphics built into the processor, or old
+  let low = auto ? weak : saved === 'low';
+  let scale = 1, slow = 0, frames = 0, spent = 0; // auto: share of the full resolution, and how the last second went
   renderer.autoClear = false;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false; // the arena never moves: one shadow map per match is enough
@@ -133,15 +138,34 @@ export function createView(canvas) {
     });
     renderer.shadowMap.needsUpdate = true;
     refresh();
+    // build every shader now, not in the middle of a fight
+    post.begin();
+    renderer.compile(scene, camera);
+    renderer.compile(gunScene, gunCamera);
+    frames = spent = slow = 0;
   }
 
+  // Auto: while the picture cannot keep up, draw fewer pixels, then simpler ones.
+  function adapt(ms) {
+    if (!auto || ms > 100) return;
+    frames++; spent += ms;
+    if (spent < 1000) return;
+    const typical = spent / frames;
+    frames = spent = 0;
+    slow = typical > 1000 / 56 ? slow + 1 : 0;
+    if (slow < 2) return;
+    slow = 0;
+    if (scale > 0.6) { scale = Math.max(0.6, scale * (typical > 30 ? 0.65 : 0.85)); resize(); }
+    else if (!low) { low = true; scale = 1; resize(); enter(shown); }
+    else if (scale > 0.5) { scale = 0.5; resize(); }
+  }
   function resize() {
-    renderer.setPixelRatio(low ? 0.75 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio((low ? 0.75 : Math.min(window.devicePixelRatio, auto ? 1.25 : 2)) * scale);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     camera.aspect = gunCamera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     gunCamera.updateProjectionMatrix();
-    post.setQuality(low ? 'low' : 'high');
+    post.setQuality(!low, !auto ? (low ? 0 : 4) : scale > 0.5 ? 2 : 0);
   }
   window.addEventListener('resize', resize);
   resize();
@@ -166,18 +190,16 @@ export function createView(canvas) {
       foeModel.setLook(look);
       fx.setLook(look);
     },
-    get quality() { return low ? 'low' : 'high'; },
-    // 'low' or 'high'; kept for the next visit
-    setQuality(name) {
-      if ((name === 'low') === low) return;
-      low = name === 'low';
-      localStorage.setItem('quality', low ? 'low' : 'high');
+    setQuality(name) { // 'auto', 'low' or 'high'
+      if (name === (auto ? 'auto' : low ? 'low' : 'high')) return;
+      auto = name === 'auto'; low = auto ? weak : name === 'low'; scale = 1;
       resize();
       if (shown) enter(shown);
     },
     render(cam, foe, dt) {
       if (!arena) return;
       time += dt;
+      if (cam.active) adapt(dt * 1000);
       wide += (baseFov + 14 * Math.sqrt(clamp((cam.speed - 16) / 34, 0, 1)) - wide) * (1 - Math.exp(-9 * dt));
       // three.js wants the vertical angle
       camera.fov = Math.atan(Math.tan(wide * Math.PI / 360) * 9 / 16) * 360 / Math.PI;

@@ -302,7 +302,30 @@ export function createEffects(scene, gunScene, envMap) {
     }
   }
 
+  // the two ropes of the hooks: mine, and the opponent's
+  const ropes = [0, 1].map(() => {
+    const o = new THREE.Group(), metal = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.35, envMap });
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshStandardMaterial({ color: 0x35373b, roughness: 0.6 }));
+    const tip3 = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 6).rotateX(Math.PI / 2), metal);
+    o.add(line, tip3);
+    o.visible = false;
+    o.reach = 0;
+    scene.add(o);
+    return o;
+  });
   const fx = {
+    // from the hand to where the hook holds; nothing without a point
+    rope(i, from, to, dt) {
+      const o = ropes[i], [line, end] = o.children;
+      o.visible = !!to;
+      if (!to) { o.reach = 0; return; }
+      o.position.set(...from);
+      o.lookAt(...to);
+      const far = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+      o.reach = Math.min(far, o.reach + 420 * dt); // flies out, then holds
+      line.scale.z = o.reach;
+      end.position.z = o.reach;
+    },
     // look: from LOOKS in arena.js
     setLook(look) {
       pale = !!look.pale;

@@ -5,11 +5,10 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "build": "node build.js",
+    "build": "rm -rf dist && cp -r public dist && cp node_modules/three/build/three.module.js node_modules/three/build/three.core.js dist/",
     "test": "node --test"
   },
   "dependencies": {
-    "peerjs": "^1.5.5",
     "three": "^0.188.0",
     "ws": "^8.23.4"
   },

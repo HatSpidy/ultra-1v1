@@ -1,11 +1,10 @@
-import { store } from './store.js';
 import { HP, WEAPONS, COIN } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 const segments = [...$('stamina').querySelectorAll('i')];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-let lastStamina, lastSpeed, lastCoins, messageTimer;
+let lastStamina, lastSpeed, lastCoins, lastHook, messageTimer;
 
 const flash = (el, peak, ms) =>
   el.animate([{ opacity: calm.matches ? peak * 0.4 : peak }, { opacity: 0 }], ms);
@@ -164,12 +163,14 @@ export const hud = {
     ['sens', 'fov', 'vol'].forEach(showSetting);
     $('play').focus({ preventScroll: true }); // Enter goes on playing
   },
+  // the crosshair opens up where the hook would hold
+  hook(ready) { if (ready !== lastHook) $('crosshair').classList.toggle('hook', lastHook = ready); },
   status(text) { $('status').textContent = text; },
-  // f('low' or 'high') now, and again when it is changed in the menu
+  // f('auto', 'low' or 'high') now, and again when it is changed in the menu
   quality(f) {
-    const el = $('quality'), saved = store.get('quality');
-    if (saved === 'low' || saved === 'high') el.value = saved;
-    el.onchange = () => { store.set('quality', el.value); f(el.value); };
+    const el = $('quality'), saved = localStorage.getItem('quality');
+    if (['auto', 'low', 'high'].includes(saved)) el.value = saved;
+    el.onchange = () => { localStorage.setItem('quality', el.value); f(el.value); };
     f(el.value);
   },
 };
