@@ -4,6 +4,9 @@ import { createViewModel } from './viewmodel.js';
 import { LOOKS, buildArena, canvasTexture } from './arena.js';
 import { createEffects } from './effects.js';
 import { createFoe } from './body.js';
+import { createPost } from './post.js';
+import { shared } from './surface.js';
+import { MAPS } from './shared.js';
 
 const { clamp } = THREE.MathUtils;
 const GUN_FOV = 55;
@@ -18,84 +21,162 @@ function drawGlow(g, size) {
 }
 
 export function createView(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // post.js smooths edges, so the canvas itself does not need to
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  let low = localStorage.getItem('quality') === 'low';
   renderer.autoClear = false;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false; // the arena never moves: one shadow map per match is enough
+  const post = createPost(renderer);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x101014);
   scene.fog = new THREE.Fog(0x101014, 35, 170);
-  const camera = new THREE.PerspectiveCamera(64, 1, 0.05, 250);
+  const camera = new THREE.PerspectiveCamera(64, 1, 0.05, 600);
   camera.rotation.order = 'YXZ';
 
   // The gun has its own scene and camera: it never clips into walls or stretches with the FOV.
   const gunScene = new THREE.Scene();
   const gunCamera = new THREE.PerspectiveCamera(GUN_FOV, 1, 0.01, 10);
 
-  const sun = (target, intensity, x, y, z) => {
-    const l = new THREE.DirectionalLight(0xffffff, intensity);
-    l.position.set(x, y, z);
-    target.add(l);
-    return l;
-  };
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 4.2);
-  scene.add(hemi);
-  const key = sun(scene, 3.2, 0.5, 1, 0.3), fill = sun(scene, 1.6, -0.6, 0.3, -0.8);
-  gunScene.add(new THREE.HemisphereLight(0xffffff, 0x605058, 3));
-  const gunKey = sun(gunScene, 3, -0.4, 1, 0.6);
+  // hemi lights the opponent only, the arena has its baked light
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1), sun = new THREE.DirectionalLight(0xffffff, 1);
+  sun.castShadow = true;
+  sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 1;
+  scene.add(hemi, sun, sun.target);
+  const gunHemi = new THREE.HemisphereLight(0xffffff, 0x605058, 1), gunSun = new THREE.DirectionalLight(0xffffff, 1);
+  const gunFill = new THREE.DirectionalLight(0xffffff, 1); // from the front left, so the hands keep their shape in the shade
+  gunFill.position.set(-0.6, 0.7, 0.8);
+  gunScene.add(gunHemi, gunSun, gunSun.target, gunFill);
   // always in the scene: adding or removing a light recompiles every shader
   const flashLight = new THREE.PointLight(0xffa050, 0, 22, 1.5);
   scene.add(flashLight);
 
   const glowMap = canvasTexture(64, drawGlow);
-  const reflections = studioReflections(renderer);
+  let reflections = studioReflections(renderer);
+  const before = scene.children.length;
   const foeModel = createFoe(scene, glowMap, reflections);
+  const foeParts = scene.children.slice(before);
   const fx = createEffects(scene, gunScene, reflections);
   const arms = createViewModel(gunScene, reflections);
   fx.punch = arms.punch;
+  fx.setDetail((hit, dx, dy, dz) => arena.touch(hit, dx, dy, dz));
 
-  const tint = new THREE.Color();
-  const dir = new THREE.Vector3(), muzzle = new THREE.Vector3(), gunAt = new THREE.Vector3(), out = new THREE.Vector3();
+  const a = new THREE.Vector3(), turned = new THREE.Quaternion(), dir = new THREE.Vector3(), muzzle = new THREE.Vector3(), gunAt = new THREE.Vector3(), out = new THREE.Vector3();
   let shellAt = Infinity; // when the spent shell has left the arms' picture and drops into the world
+
+  // ---------- the opponent's shadow: their outline seen from the sun ----------
+  const MASK = 3.4; // metres covered
+  const mask = new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false }), maskCamera = new THREE.OrthographicCamera(-MASK / 2, MASK / 2, MASK / 2, -MASK / 2, 0.1, 20);
+  const white = new THREE.MeshBasicMaterial({ fog: false, side: THREE.DoubleSide });
+  maskCamera.layers.set(1);
+  shared.foeMask.value = mask.texture;
+  const toMask = new THREE.Matrix4().makeTranslation(0.5, 0.5, 0.5).scale(new THREE.Vector3(0.5, 0.5, 0.5));
+  function drawMask(foe) {
+    const on = !!foe && foeParts.some((o) => o.visible);
+    shared.foeAt.value.w = on ? 1 : 0;
+    if (!on) { shared.foeAt.value.y = -99; return; }
+    shared.foeAt.value.set(foe.x, foe.y, foe.z, 1);
+    maskCamera.position.set(foe.x, foe.y + 0.9, foe.z);
+    a.copy(maskCamera.position).sub(shared.sunDir.value);
+    maskCamera.position.addScaledVector(shared.sunDir.value, 8);
+    maskCamera.lookAt(a);
+    maskCamera.updateMatrixWorld();
+    shared.foeMatrix.value.multiplyMatrices(toMask, maskCamera.projectionMatrix).multiply(maskCamera.matrixWorldInverse);
+    scene.overrideMaterial = white;
+    renderer.setRenderTarget(mask);
+    renderer.clear();
+    renderer.render(scene, maskCamera);
+    scene.overrideMaterial = null;
+  }
+  // is the way from here to the sun clear? The visible walls are lower than the solid ones.
+  function inSun(x, y, z) {
+    const d = shared.sunDir.value, wall = arena.scene.wall;
+    return !shown.boxes.some(({ min, max }) => {
+      let near = 0, far = 200;
+      const at = [x, y, z], dir = [d.x, d.y, d.z], top = max[1] > 50 ? wall : max[1];
+      for (let i = 0; i < 3; i++) {
+        const p = (min[i] - at[i]) / dir[i], q = ((i === 1 ? top : max[i]) - at[i]) / dir[i];
+        near = Math.max(near, Math.min(p, q)); far = Math.min(far, Math.max(p, q));
+      }
+      return near < far;
+    });
+  }
 
   let time = 0, shakeAmount = 0;
   let baseFov = 105, wide = 105; // horizontal FOV on a 16:9 screen
-  let look = LOOKS['HELL FOUNDRY'], shown = null, arena = null;
+  let look = LOOKS['HELL FOUNDRY'], shown = null, arena = null, lit = 1, stale = false;
+
+  // new surroundings: other shadows, and other reflections on everything that shines
+  function refresh() {
+    stale = false;
+    const next = arena.capture(scene);
+    for (const s of [scene, gunScene]) s.traverse((o) => { if (o.material?.envMap === reflections) o.material.envMap = next; });
+    reflections = next;
+  }
+  function enter(map) {
+    if (arena) { scene.remove(arena.group); arena.dispose(); }
+    arena = buildArena(map, MAPS.indexOf(map), renderer, low, () => { stale = true; });
+    scene.add(arena.group);
+    // the shadow map covers the walls and nothing more
+    const size = low ? 1536 : 4096, d = shared.sunDir.value, view = sun.shadow.camera;
+    sun.shadow.map?.dispose(); sun.shadow.map = null;
+    sun.shadow.mapSize.set(size, size);
+    sun.position.copy(d).multiplyScalar(120);
+    view.position.copy(sun.position); view.lookAt(0, 0, 0); view.updateMatrixWorld();
+    const box = new THREE.Box3();
+    for (const x of [-33, 33]) for (const z of [-33, 33]) for (const y of [0, arena.scene.glass ?? arena.scene.wall + 2]) box.expandByPoint(a.set(x, y, z).applyMatrix4(view.matrixWorldInverse));
+    Object.assign(view, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: 1, far: 5 - box.min.z });
+    view.updateProjectionMatrix();
+    for (const o of foeParts) o.traverse((m) => {
+      if (!m.isMesh) return;
+      m.castShadow = false; m.receiveShadow = true;
+      if (!m.material.transparent) m.layers.enable(1);
+    });
+    renderer.shadowMap.needsUpdate = true;
+    refresh();
+  }
 
   function resize() {
+    renderer.setPixelRatio(low ? 0.75 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     camera.aspect = gunCamera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     gunCamera.updateProjectionMatrix();
+    post.setQuality(low ? 'low' : 'high');
   }
   window.addEventListener('resize', resize);
   resize();
 
   return {
-    camera, fx,
+    camera, fx, renderer,
     setFov(degrees) { baseFov = degrees; },
     setMap(map) {
       if (map === shown) return;
       shown = map;
       look = LOOKS[map.name] ?? LOOKS['HELL FOUNDRY'];
-      const { sky, light, glow } = map.theme;
-      if (arena) { scene.remove(arena.group); arena.dispose(); }
-      arena = buildArena(map, look, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-      scene.add(arena.group);
-      scene.background.set(sky);
-      scene.fog.color.set(sky);
-      hemi.color.set(light);
-      hemi.groundColor.set(light).lerp(tint.set(glow), 0.4).multiplyScalar(0.45);
-      key.color.set(light);
-      gunKey.color.set(light);
-      fill.color.set(glow);
-      hemi.intensity = 4.2 * look.power;
-      key.intensity = 3.2 * look.power;
-      fill.intensity = 1.6 * look.power;
+      enter(map);
+      const { ambient: [above, below], haze, sun: light } = arena.scene;
+      scene.fog.color.setRGB(...haze[0]); scene.fog.near = haze[1]; scene.fog.far = haze[2];
+      hemi.color.setRGB(...above); hemi.groundColor.setRGB(...below);
+      hemi.intensity = look.body ?? 1.7;
+      sun.color.setRGB(...light.color); sun.intensity = light.power;
+      gunHemi.color.copy(hemi.color); gunHemi.groundColor.copy(hemi.groundColor);
+      gunSun.color.copy(sun.color);
+      gunFill.color.copy(hemi.color);
 
       foeModel.setLook(look);
       fx.setLook(look);
     },
+    get quality() { return low ? 'low' : 'high'; },
+    // 'low' or 'high'; kept for the next visit
+    setQuality(name) {
+      if ((name === 'low') === low) return;
+      low = name === 'low';
+      localStorage.setItem('quality', low ? 'low' : 'high');
+      resize();
+      if (shown) enter(shown);
+    },
     render(cam, foe, dt) {
+      if (!arena) return;
       time += dt;
       wide += (baseFov + 14 * Math.sqrt(clamp((cam.speed - 16) / 34, 0, 1)) - wide) * (1 - Math.exp(-9 * dt));
       // three.js wants the vertical angle
@@ -119,10 +200,23 @@ export function createView(canvas) {
         fx.casing(muzzle.x, muzzle.y, muzzle.z, out.x + (cam.vx ?? 0), out.y, out.z + (cam.vz ?? 0), 1);
       }
       fx.update(dt);
-      renderer.clear();
+
+      if (stale) refresh();
+      shared.eye.value.copy(camera.position);
+      const tall = cam.slide ? 0.9 : 1.8, eyes = cam.slide ? 0.75 : 1.6;
+      shared.mine.value.set(cam.x, cam.y - eyes, cam.z, tall);
+      drawMask(foe);
+      // the weapon stands in the same light as you do
+      lit += ((inSun(cam.x, cam.y, cam.z) ? 1 : 0) - lit) * (1 - Math.exp(-9 * dt));
+      gunSun.position.copy(shared.sunDir.value).applyQuaternion(turned.copy(camera.quaternion).invert());
+      gunSun.intensity = sun.intensity * lit;
+      gunHemi.intensity = 1.5; gunFill.intensity = 0.9;
+
+      post.begin();
       renderer.render(scene, camera);
       renderer.clearDepth();
       renderer.render(gunScene, gunCamera);
+      post.end({ exposure: arena.scene.exposure, glow: look.pale ? 0.3 : 0.5, time });
     },
     shot(from, ends, mine) {
       const weapon = mine ? arms.weapon : ends.length > 1 ? 1 : 0;

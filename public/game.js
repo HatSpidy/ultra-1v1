@@ -8,6 +8,7 @@ import { createView } from './view.js';
 import { hud } from './hud.js';
 import { sfx } from './sfx.js';
 import { practiceLink } from './bot.js';
+import { peerLink } from './peer.js';
 import { store } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +22,7 @@ const shake = (amount) => { if (!calm.matches) view.shake(amount); };
 // ---------- room ----------
 const hosted = !!document.querySelector('[data-hosted]'); // a plain web page without our server: practice only
 const url = new URL(location.href);
+const direct = !!document.querySelector('[data-direct]'); // plain web hosting: the two browsers connect to each other
 let room = url.searchParams.get('room');
 if (!/^[a-z0-9]{1,12}$/.test(room ?? '')) {
   room = Math.random().toString(36).slice(2, 8);
@@ -271,7 +273,7 @@ function setPractice(on) {
   old.close();
 }
 function connect() {
-  const mine = ws = practice ? practiceLink({ level: () => $('level').value, active: playing, map: Number($('map').value) }) : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?room=${room}`);
+  const mine = ws = practice ? practiceLink({ level: () => $('level').value, active: playing, map: Number($('map').value) }) : direct ? peerLink({ room }) : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/?room=${room}`);
   ws.onmessage = (e) => { const m = JSON.parse(e.data); on[m.t]?.(m); };
   ws.onclose = (e) => {
     if (mine !== ws) return; // we moved on to another one
@@ -279,8 +281,8 @@ function connect() {
     foe.reset();
     // full right after a drop means our own old connection is still being cleared: keep trying
     if (e.code === 4001 && myId === null) return hud.status('This room is full. Remove ?room=... from the address for a new one.');
-    hud.status('Connection lost. Reconnecting...');
-    hud.message('CONNECTION LOST', 0);
+    if (myId === null) hud.status(e.code === 4002 ? 'Found the room, but your networks will not connect directly. Trying again...' : 'Connecting...');
+    else { hud.status('Connection lost. Reconnecting...'); hud.message('CONNECTION LOST', 0); }
     setTimeout(connect, 1500);
   };
 }

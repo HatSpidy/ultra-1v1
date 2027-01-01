@@ -1,0 +1,15 @@
+Textures and skies in this folder come from Poly Haven (https://polyhaven.com) and are CC0:
+free to use for anything, no credit required. Thanks to the people who made them.
+Changed for this game: scaled down, recoloured, skies cut at the horizon.
+
+damaged_concrete_floor, concrete_layers_02, metal_plate, metal_plate_02, snow_02, marble_01, blue_metal_plate: Rob Tuytel
+worn_corrugated_iron: Dimitrios Savva, Jenelle van Heerden
+asphalt_04: Sergej Majboroda, Jenelle van Heerden
+concrete_wall_004: Charlotte Baglioni, Dario Barresi
+concrete_tile_facade, stone_wall_05: Charlotte Baglioni
+rusty_metal_04, marble_rock_02: Amal Kumar
+sky_foundry (belfast_sunset_puresky): Dimitrios Savva, Greg Zaal, Jarod Guest
+sky_city (rooftop_night): Greg Zaal
+sky_ice (table_mountain_1_puresky): Greg Zaal, Jarod Guest
+
+light0 to light3 are made by tools/bake.mjs.

@@ -27,11 +27,21 @@ const FILES = {
   '/sfx.js': ['public/sfx.js', 'text/javascript'],
   '/rules.js': ['public/rules.js', 'text/javascript'],
   '/store.js': ['public/store.js', 'text/javascript'],
+  '/peer.js': ['public/peer.js', 'text/javascript'],
   '/bot.js': ['public/bot.js', 'text/javascript'],
   '/shared.js': ['public/shared.js', 'text/javascript'],
+  '/scenery.js': ['public/scenery.js', 'text/javascript'],
+  '/surface.js': ['public/surface.js', 'text/javascript'],
+  '/post.js': ['public/post.js', 'text/javascript'],
   '/three.module.js': ['node_modules/three/build/three.module.js', 'text/javascript'],
   '/three.core.js': ['node_modules/three/build/three.core.js', 'text/javascript'],
 };
+// The arena's pictures: colour, surface direction and shine (_d, _n, _a), skies and light maps.
+const TEXTURES = ['damaged_concrete_floor', 'worn_corrugated_iron', 'rusty_metal_04', 'concrete_layers_02', 'metal_plate', 'asphalt_04', 'concrete_tile_facade',
+  'concrete_wall_004', 'snow_02', 'stone_wall_05', 'marble_rock_02', 'marble_01', 'blue_metal_plate', 'metal_plate_02'].flatMap((t) => [`${t}_d`, `${t}_n`, `${t}_a`]);
+for (const t of [...TEXTURES, 'sky_foundry', 'sky_city', 'sky_ice', 'light0', 'light1', 'light2', 'light3']) FILES[`/tex/${t}.webp`] = [`public/tex/${t}.webp`, 'image/webp'];
+FILES['/tex/light.json'] = ['public/tex/light.json', 'application/json'];
+FILES['/tex/CREDITS.txt'] = ['public/tex/CREDITS.txt', 'text/plain'];
 
 export function start(port) {
   const server = http.createServer(async (req, res) => {
@@ -39,7 +49,9 @@ export function start(port) {
     if (!file) return res.writeHead(404).end();
     try {
       const body = await readFile(new URL(file[0], import.meta.url));
-      res.writeHead(200, { 'content-type': `${file[1]}; charset=utf-8`, 'cache-control': 'no-cache' }).end(body);
+      // pictures never change under the same address, light maps carry their fingerprint in it
+      const picture = file[1].startsWith('image/');
+      res.writeHead(200, { 'content-type': picture ? file[1] : `${file[1]}; charset=utf-8`, 'cache-control': picture ? 'public, max-age=604800' : 'no-cache' }).end(body);
     } catch (e) {
       console.error(e);
       res.writeHead(500).end();

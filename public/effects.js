@@ -10,7 +10,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const { random, hypot, min, max, abs, PI } = Math;
 const rnd = (n) => (random() - 0.5) * 2 * n;
 
-const BLOOD = 0xc20a10, STAIN = 0x86060a, FIRE = 0xff8a30, HOT = 0xffc070, METAL = 0xffb45a, WHITE = 0xffffff;
+const BLOOD = 0x9c070c, STAIN = 0x560406, FIRE = 0xff8a30, HOT = 0xffc070, METAL = 0xffb45a, WHITE = 0xffffff;
 // What the sprites look like. size: metres at birth and at the end. Every kind needs some drag.
 const K = {
   star: { cell: CELL.flash, pair: true, size: [0.6, 1], life: 0.045, add: 0.9, turn: 1, fadeOut: 0.8, hot: 3.2 },
@@ -22,8 +22,8 @@ const K = {
   wisp: { cell: CELL.smoke, pair: true, size: [0.03, 0.16], life: 1, alpha: 0.32, gravity: -0.16, drag: 2, turn: 1.2, fadeIn: 0.2, fadeOut: 1.5 },
   dust: { cell: CELL.smoke, pair: true, size: [0.3, 1.15], life: 0.95, alpha: 0.7, gravity: 0.5, drag: 4.5, turn: 1.3, fadeIn: 0.04, fadeOut: 1.3 },
   chip: { cell: CELL.chip, size: [0.055, 0.045], life: 0.75, gravity: 24, drag: 0.6, turn: 18, fadeOut: 0.3 },
-  drop: { cell: CELL.drop, size: [0.12, 0.07], life: 0.7, gravity: 21, drag: 0.7, stretch: 0.02, turn: 0, fadeOut: 0.3, hot: 1.35 },
-  mist: { cell: CELL.smoke, pair: true, size: [0.25, 1.05], life: 0.42, alpha: 0.9, gravity: 2, drag: 5, turn: 2, fadeOut: 1.3 },
+  drop: { cell: CELL.drop, size: [0.12, 0.07], life: 0.7, gravity: 21, drag: 0.7, stretch: 0.02, turn: 0, fadeOut: 0.3, hot: 1.1 },
+  mist: { cell: CELL.smoke, pair: true, size: [0.25, 1.05], life: 0.42, alpha: 0.7, gravity: 2, drag: 5, turn: 2, fadeOut: 1.3 },
   wind: { cell: CELL.glow, size: [0.075, 0.03], life: 0.22, alpha: 0.8, add: 0.6, hot: 1.4, stretch: -2.6, turn: 0, even: true, fadeIn: 0.25, fadeOut: 0.8 },
   glint: { cell: CELL.glint, size: [0.75, 0.2], life: 0.1, add: 0.95, turn: 0.5, hot: 2 },
   bang: { cell: CELL.glint, size: [1.1, 3.6], life: 0.22, add: 0.95, turn: 0.7, fadeOut: 1.4, hot: 2.5 },
@@ -56,6 +56,10 @@ function trace(x, y, z, dx, dy, dz, reach) {
   HIT.nx = axis === 0 ? sign : 0; HIT.ny = axis === 1 ? sign : 0; HIT.nz = axis === 2 ? sign : 0;
   return true;
 }
+// The arena is dressed with girders, frames and lamps that stop nothing. detail(HIT, dx, dy, dz) moves a hit on to
+// the one in front of the solid wall, so marks are never hidden behind it. False: nothing visible is there.
+let detail = null;
+const dressed = (dx, dy, dz) => !detail || detail(HIT, dx, dy, dz);
 // height of the floor below a point
 const floorAt = (x, y, z) => (trace(x, y + 0.1, z, 0, -1, 0, 60) ? HIT.y + 0.02 : -1e4);
 
@@ -273,7 +277,7 @@ export function createEffects(scene, gunScene, envMap) {
   // random directions around d: loose 0 is straight, 1 is a wide cone. Result in `side`
   const spread = (dx, dy, dz, loose) => side.set(dx + rnd(loose), dy + rnd(loose), dz + rnd(loose)).normalize();
   const splash = (x, y, z, dx, dy, dz, reach, size) => {
-    if (!trace(x, y, z, dx, dy, dz, reach)) return;
+    if (!trace(x, y, z, dx, dy, dz, reach) || !dressed(dx, dy, dz)) return;
     const far = HIT.dist / reach;
     marks.put(random() < 0.5 ? CELL.splat : CELL.splat2, HIT, size * (0.6 + random() * 0.6) * (1 - far * 0.4), STAIN, 11, 0.95, 0, HIT.dist / 16);
   };
@@ -306,6 +310,7 @@ export function createEffects(scene, gunScene, envMap) {
       near.shine(pale ? 0.45 : 1);
       fx.clear();
     },
+    setDetail(find) { detail = find; },
     quality(low) { many = low ? 0.45 : 1; },
     // heard(name, x, y, z): a casing or shell touches the ground
     onBounce(heard) { onBounce = heard; },
@@ -413,7 +418,7 @@ export function createEffects(scene, gunScene, envMap) {
     },
     // A bullet lands at x, y, z after flying along dx, dy, dz. Returns false when no wall or floor is there.
     impact(x, y, z, dx, dy, dz, weapon) {
-      if (!trace(x - dx * 0.25, y - dy * 0.25, z - dz * 0.25, dx, dy, dz, 0.5)) return false;
+      if (!trace(x - dx * 0.25, y - dy * 0.25, z - dz * 0.25, dx, dy, dz, 0.5) || !dressed(dx, dy, dz)) return false;
       const { nx, ny, nz, box } = HIT, color = dustOf(box), few = weapon ? 0.45 : 1;
       x = HIT.x; y = HIT.y; z = HIT.z;
       marks.put(random() < 0.5 ? CELL.hole : CELL.hole2, HIT, (weapon ? 0.2 : 0.3) * (0.85 + random() * 0.3), pale ? 0xc4d4dc : 0xb9b0a8, 14, 1, 1);
