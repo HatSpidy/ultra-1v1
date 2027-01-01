@@ -132,6 +132,29 @@ const RECIPES = {
     hiss(b, { at: 0.006, gain: 1, fall: 0.26, hi: [2100, 220], lo: [95, 70], sweep: 0.6 });
     echo(b, [[0.079, 0.2, 0.15], [0.153, 0.15, 0.09], [0.263, 0.1, 0.06]]);
   }],
+  shot7: [1.9, 3, (b) => { // sniper rifle: a whip crack, a heavy blow, and it rolls away over the walls
+    hiss(b, { gain: 3.2, fall: 0.006 });
+    hiss(b, { gain: 3.4, fall: 0.05, hi: [9000, 900], lo: [220, 120] });
+    hiss(b, { gain: 5, fall: 0.1, hi: [620, 230], lo: [85, 55] });
+    thump(b, { gain: 1.3, from: 300, to: 48, bend: 0.024, fall: 0.12, drive: 3 });
+    squash(b, 1.7);
+    hiss(b, { at: 0.006, gain: 1, fall: 0.42, hi: [2800, 240], lo: [110, 70], sweep: 0.9 });
+    echo(b, [[0.093, 0.24, 0.16], [0.187, 0.19, 0.1], [0.334, 0.14, 0.06], [0.52, 0.09, 0.04]]);
+  }],
+  shot10: [1.5, 3, (b) => { // hunting rifle: a dry crack, lighter below, one clear echo from the hills
+    hiss(b, { gain: 3, fall: 0.005 });
+    hiss(b, { gain: 3.3, fall: 0.036, hi: [9500, 1300], lo: [300, 170] });
+    hiss(b, { gain: 3.8, fall: 0.07, hi: [820, 320], lo: [120, 80] });
+    thump(b, { gain: 1, from: 330, to: 66, bend: 0.02, fall: 0.08, drive: 2.5 });
+    squash(b, 1.6);
+    hiss(b, { at: 0.005, gain: 0.8, fall: 0.28, hi: [3200, 330], lo: [150, 95], sweep: 0.7 });
+    echo(b, [[0.11, 0.18, 0.18], [0.29, 0.16, 0.09]]);
+  }],
+  boltUp: [0.1, 2, (b) => { clack(b, 0, 0.7, 2500, 0.012); clack(b, 0.03, 0.9, 1500, 0.014); }],
+  boltBack: [0.2, 2, (b) => { hiss(b, { gain: 0.28, rise: 0.03, fall: 0.035, lo: [1500, 2400], hi: [5600, 7600], sweep: 0.08 }); clack(b, 0.085, 1, 1150, 0.018); }],
+  boltForward: [0.2, 2, (b) => { hiss(b, { gain: 0.26, rise: 0.025, fall: 0.035, lo: [2200, 1400], hi: [7000, 5000], sweep: 0.08 }); clack(b, 0.088, 1, 920, 0.02); clack(b, 0.1, 0.4, 2100); }],
+  boltDown: [0.12, 2, (b) => { clack(b, 0.02, 1, 1250, 0.02); clack(b, 0.034, 0.5, 2700, 0.012); }],
+  scope: [0.16, 2, (b) => { hiss(b, { gain: 0.3, rise: 0.05, fall: 0.035, lo: [350, 700], hi: [1800, 3200], sweep: 0.1 }); clack(b, 0.1, 0.16, 1900, 0.01); }],
   slideBack: [0.14, 2, (b) => { hiss(b, { gain: 0.2, rise: 0.018, fall: 0.022, lo: [1800, 2600], hi: [6000, 8000], sweep: 0.04 }); clack(b, 0.034, 0.8, 1750, 0.014); }],
   slideForward: [0.15, 2, (b) => { clack(b, 0.006, 1, 1300, 0.018); clack(b, 0.018, 0.45, 2500, 0.014); }],
   magOut: [0.2, 2, (b) => { clack(b, 0, 0.5, 2700, 0.01); hiss(b, { at: 0.02, gain: 0.3, rise: 0.03, fall: 0.03, lo: [900, 1500], hi: [3800, 5200], sweep: 0.06 }); }],
@@ -164,6 +187,8 @@ const RECIPES = {
   slash: [0.36, 3, (b) => { whoosh(b, { gain: 1, long: 0.24, from: 500, peak: 1900 }); ring(b, { at: 0.07, gain: 0.03, base: 4300, parts: [1, 1.51, 2.2], fall: 0.1, rise: 0.02 }); }],
   spin: [0.17, 3, (b) => { whoosh(b, { gain: 0.55, long: 0.12, from: 1500, peak: 4200 }); clack(b, 0.088, 0.24, 3400, 0.018); }],
   flick: [0.13, 3, (b) => { clack(b, 0, 0.55, 3900, 0.02); clack(b, 0.031, 1, 2700, 0.028); }],
+  twirl: [0.3, 3, (b) => { whoosh(b, { gain: 0.9, long: 0.26, from: 260, peak: 1100 }); ring(b, { at: 0.08, gain: 0.02, base: 2100, parts: [1, 1.6], fall: 0.1, rise: 0.03 }); }], // a scythe turns on the hand
+  catch: [0.12, 3, (b) => { thump(b, { gain: 0.5, from: 240, to: 120, fall: 0.03 }); clack(b, 0.004, 0.5, 1500, 0.02); }], // a handle lands in the palm
   // a butterfly knife: a handle swings by, and claps against the other one
   whirl: [0.15, 3, (b) => { whoosh(b, { gain: 0.6, long: 0.12, from: 1100, peak: 3300 }); ring(b, { at: 0.03, gain: 0.02, base: 5200, parts: [1, 1.43], fall: 0.05, rise: 0.02 }); }],
   clap: [0.16, 5, (b) => { clack(b, 0, 1, 2500 + rnd(250), 0.022); clack(b, 0.011 + random() * 0.006, 0.4, 3700); ring(b, { gain: 0.14, base: 4700 + rnd(300), parts: [1, 1.37, 1.9], fall: 0.04 }); }],
@@ -252,12 +277,12 @@ const RECIPES = {
 };
 // how loud each one peaks (the rest of the game is mixed against a gunshot at 1), and how much room it gets
 const LEVEL = {
-  shot0: 0.86, shot1: 1, rack: 0.34, rackBack: 0.3, rackForward: 0.34, cock: 0.18, shot3: 0.62, shot4: 0.95, shot5: 1.05, slideBack: 0.24, slideForward: 0.28, magOut: 0.2, magIn: 0.3, breakOpen: 0.34, shellsIn: 0.26, snapShut: 0.38, empty: 0.2, swap: 0.2, casing: 0.13, shell: 0.15, impact: 0.5, slash: 0.34, spin: 0.14, flick: 0.17, whirl: 0.1, clap: 0.19,
+  shot0: 0.86, shot1: 1, rack: 0.34, rackBack: 0.3, rackForward: 0.34, cock: 0.18, shot3: 0.62, shot4: 0.95, shot5: 1.05, shot7: 1.15, shot10: 1, boltUp: 0.2, boltBack: 0.3, boltForward: 0.32, boltDown: 0.26, scope: 0.12, slideBack: 0.24, slideForward: 0.28, magOut: 0.2, magIn: 0.3, breakOpen: 0.34, shellsIn: 0.26, snapShut: 0.38, empty: 0.2, swap: 0.2, casing: 0.13, shell: 0.15, impact: 0.5, slash: 0.34, spin: 0.14, flick: 0.17, whirl: 0.1, clap: 0.19, twirl: 0.2, catch: 0.16,
   hook: 0.34, unhook: 0.14, stab: 0.72, hit: 0.62, head: 0.7, hurt: 0.7, punch: 0.4, punchHit: 0.85, parry: 0.9, coin: 0.2, ricochet: 0.36, dash: 0.42, slide: 0.36,
   jump: 0.28, wallJump: 0.36, land: 0.42, step: 0.2, slamStart: 0.36, slamLand: 0.95, wave: 0.7, kill: 0.8, die: 0.8, win: 0.6, rank: 0.2,
 };
-const ROOM = { shot0: 0.34, shot1: 0.4, shot3: 0.3, shot4: 0.38, shot5: 0.42, slamLand: 0.35, wave: 0.3, parry: 0.4, ricochet: 0.4, kill: 0.3, impact: 0.3, coin: 0.25, win: 0.4, die: 0.4, casing: 0.3 };
-const REACH = { shot0: 16, shot1: 16, shot3: 15, shot4: 17, shot5: 17, wave: 12, slamLand: 12, ricochet: 10 }; // metres that cost half the loudness, 6 for the rest
+const ROOM = { shot0: 0.34, shot1: 0.4, shot3: 0.3, shot4: 0.38, shot5: 0.42, shot7: 0.5, shot10: 0.45, slamLand: 0.35, wave: 0.3, parry: 0.4, ricochet: 0.4, kill: 0.3, impact: 0.3, coin: 0.25, win: 0.4, die: 0.4, casing: 0.3 };
+const REACH = { shot0: 16, shot1: 16, shot3: 15, shot4: 17, shot5: 17, shot7: 24, shot10: 21, wave: 12, slamLand: 12, ricochet: 10 }; // metres that cost half the loudness, 6 for the rest
 
 const bank = {};
 function bake(name) {

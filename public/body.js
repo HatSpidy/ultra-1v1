@@ -88,7 +88,7 @@ const JAB = { chest: [0, 0.4, -0.75, -0.6, 0], hips: [0, 0.15, -0.35, -0.3, 0], 
 
 // How each weapon is held. at: from the top of the chest. grip: where the right hand closes, with its tilt.
 // turn: how far the chest turns away from the aim. left: the supporting hand, relative to the weapon.
-// carry: where it goes on the run, with its rotation. long: shot from the shoulder with both hands. kick: how hard it recoils into gun, body and shoulder.
+// pair: one in each hand. carry: where it goes on the run, with its rotation. long: shot from the shoulder with both hands. kick: how hard it recoils into gun, body and shoulder.
 const KNIFE = { at: [0.2, 0.03, -0.36], scale: 1.6, grip: [0, -0.08, 0.012], tilt: 0.05, turn: 0.18, carry: [0.21, -0.04, -0.3], carryTurn: [0, 0, 0], kick: [0, 0, 0] };
 const HOLDS = [
   { at: [0.05, 0.06, -0.47], scale: 0.88, grip: [0, -0.105, 0.085], tilt: 0.3, turn: -0.12, left: [-0.022, -0.125, 0.052], leftTurn: [0.35, -0.75, 0], carry: [0.2, -0.17, -0.25], carryTurn: [0.18, 0.1, 0], kick: [17, 0.12, 0.1] },
@@ -98,6 +98,10 @@ const HOLDS = [
   { at: [0.05, 0.06, -0.47], scale: 0.88, grip: [0, -0.1, 0.085], tilt: 0.3, turn: -0.12, left: [-0.022, -0.12, 0.052], leftTurn: [0.35, -0.75, 0], carry: [0.2, -0.17, -0.25], carryTurn: [0.18, 0.1, 0], kick: [21, 0.17, 0.14] },
   { long: true, at: [0.12, -0.02, -0.5], scale: 1, grip: [0, -0.062, 0.175], tilt: 0.45, turn: -0.6, left: [-0.004, 0.043, -0.3], leftTurn: [1.15, 0, -0.3], carry: [0.06, -0.1, -0.35], carryTurn: [0.62, 0.85, -0.25], kick: [21, 0.3, 0.45] },
   { ...KNIFE, scale: 1.5, grip: [0, -0.055, 0] },
+  { long: true, at: [0.12, 0, -0.5], scale: 1, grip: [0, -0.107, 0.175], tilt: 0.45, turn: -0.55, left: [-0.004, 0.04, -0.34], leftTurn: [1.15, 0, -0.3], carry: [0.06, -0.06, -0.37], carryTurn: [0.55, 0.8, -0.25], kick: [24, 0.3, 0.4] },
+  { long: true, at: [0.16, -0.12, -0.34], scale: 1.3, grip: [0, 0, -0.008], tilt: 0.05, turn: -0.1, left: [0, -0.2, -0.008], leftTurn: [0.05, 0, 0], carry: [0.16, -0.14, -0.3], carryTurn: [-0.1, 0, -0.5], kick: [0, 0, 0] },
+  { ...KNIFE, scale: 1.45, grip: [0, 0, 0.02], pair: true },
+  { long: true, at: [0.12, 0, -0.5], scale: 1, grip: [0, -0.107, 0.175], tilt: 0.45, turn: -0.55, left: [-0.004, 0.04, -0.34], leftTurn: [1.15, 0, -0.3], carry: [0.06, -0.06, -0.37], carryTurn: [0.55, 0.8, -0.25], kick: [18, 0.22, 0.3] },
 ].map((h) => ({ ...h, at: new THREE.Vector3(...h.at), grip: new THREE.Vector3(...h.grip), carry: new THREE.Vector3(...h.carry), left: h.left && new THREE.Vector3(...h.left),
   leftTurn: h.left && new THREE.Quaternion().setFromEuler(new THREE.Euler(...h.leftTurn, 'YXZ')) }));
 const JAB_TURN = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.1, -1.2, 'YXZ')), JAB_AT = new THREE.Vector3(-0.1, 0.24, -0.95);
@@ -120,9 +124,9 @@ function mixFoot(k, hip, fx, fz, side, out, up, forward, heel) {
 function build(envMap) {
   const root = new THREE.Group(), { mesh, ...rest } = buildSoldier(envMap);
   root.add(mesh);
-  const hold = new THREE.Group(), guns = buildWeapons(hold, envMap, false), { pump } = guns[1].userData, { drum } = guns[0].userData, { barrels } = guns[5].userData;
+  const hold = new THREE.Group(), guns = buildWeapons(hold, envMap, false), { pump } = guns[1].userData, { drum } = guns[0].userData, { barrels } = guns[5].userData, { left } = guns[9].userData.knife.userData;
   guns.forEach((g, i) => {
-    mergeParts(g, [pump, drum, barrels]);
+    mergeParts(g, [pump, drum, barrels, left]);
     g.scale.setScalar(HOLDS[i].scale);
     if (WEAPONS[i].range) g.rotation.y = 1.2; // the blade shows its side to whoever the opponent faces
   });
@@ -157,7 +161,7 @@ export function createFoes(scene, envMap, count) {
 }
 
 function animate({ root, mesh, bones, joints, uniforms, hold, guns }) {
-  const { pump } = guns[1].userData, { drum } = guns[0].userData, { barrels } = guns[5].userData;
+  const { pump } = guns[1].userData, { drum } = guns[0].userData, { barrels } = guns[5].userData, { left: second } = guns[9].userData.knife.userData;
 
   const offset = (child, parent) => new THREE.Vector3(...joints[child].from.map((v, i) => v - joints[parent].from[i]));
   const spineOff = offset('spine', 'hips'), chestOff = offset('chest', 'spine');
@@ -505,6 +509,13 @@ function animate({ root, mesh, bones, joints, uniforms, hold, guns }) {
       wanted.subVectors(l.wrist, wanted); // out of reach: hand and weapon come closer
       hand.position.add(wanted);
       if (!i) hold.position.add(wanted);
+      else if (grip.pair) { // the second weapon sits in the left hand as the first does in the right one
+        const { rotation, quaternion } = guns[held];
+        second.position.copy(grip.grip).multiplyScalar(-grip.scale).applyQuaternion(hand.quaternion).add(hand.position).sub(hold.position);
+        inverse.copy(hold.quaternion).multiply(quaternion).invert();
+        second.position.applyQuaternion(inverse).divideScalar(grip.scale);
+        second.quaternion.copy(inverse).multiply(hand.quaternion).multiply(turn(qb, -grip.tilt, -rotation.y, 0));
+      }
     }
 
     uniforms.flash.value *= Math.exp(-11 * dt);
@@ -655,7 +666,11 @@ function animate({ root, mesh, bones, joints, uniforms, hold, guns }) {
       uniforms.glow.value.set(next.foe);
     },
     update,
-    slash() { cut = 0; jabbing = !WEAPONS[weapon].range; cutKind = 1 - cutKind; }, // without the knife out it is a punch
+    slash() { // without a blade out it is a punch, and the second of a pair stabs in turn with the first
+      cut = 0;
+      cutKind = 1 - cutKind;
+      jabbing = !WEAPONS[weapon].range || (HOLDS[weapon].pair && cutKind === 0);
+    },
     // empty: the double barrel is loaded again
     recoil(empty) {
       loading = empty;

@@ -46,7 +46,8 @@ export function createView(canvas) {
   const flashLight = new THREE.PointLight(0xffa050, 0, 22, 1.5);
   scene.add(flashLight);
 
-  let reflections = studioReflections(renderer);
+  const studio = studioReflections(renderer);
+  let reflections = studio, loading = 0; // loading: counts the maps being prepared, 0 when the picture is ready
   // one body per opponent, all made now: nobody who joins causes a stutter
   const bodies = createFoes(scene, reflections, 4), free = [...bodies];
   const inPicture = new THREE.Frustum(), seenFrom = new THREE.Matrix4(), around = new THREE.Sphere(new THREE.Vector3(), 2);
@@ -57,7 +58,7 @@ export function createView(canvas) {
 
   const a = new THREE.Vector3(), turned = new THREE.Quaternion(), dir = new THREE.Vector3(), muzzle = new THREE.Vector3(), gunAt = new THREE.Vector3(), out = new THREE.Vector3();
   const falling = []; // spent cases that have left the arms' picture: [when they drop into the world, 0 brass or 1 shell]
-  const SPENT = { 1: [0.6, 1], 3: [0.3, 0], 4: [0.35, 0], 5: [0.95, 1] };
+  const SPENT = { 1: [0.6, 1], 3: [0.3, 0], 4: [0.35, 0], 5: [0.95, 1], 7: [0.9, 0], 10: [0.7, 0] };
 
   // ---------- the nearest opponent's shadow: their outline seen from the sun ----------
   const MASK = 3.4; // metres covered
@@ -100,7 +101,7 @@ export function createView(canvas) {
     });
   }
 
-  let time = 0, shakeAmount = 0;
+  let time = 0, shakeAmount = 0, sinceKick = 9, ads = 0;
   let baseFov = 105, wide = 105; // horizontal FOV on a 16:9 screen
   let look = LOOKS['HELL FOUNDRY'], shown = null, arena = null, lit = 1, stale = false;
 
@@ -111,12 +112,13 @@ export function createView(canvas) {
     for (const s of [scene, gunScene]) s.traverse((o) => { if (o.material?.envMap === reflections) o.material.envMap = next; });
     reflections = next;
   }
-  function enter(map) {
+  let maps = 0;
+  async function enter(map) {
     if (arena) { scene.remove(arena.group); arena.dispose(); }
-    arena = buildArena(map, MAPS.indexOf(map), renderer, low, () => { stale = true; });
+    arena = buildArena(map, MAPS.indexOf(map), renderer, low, studio, () => { stale = true; });
     scene.add(arena.group);
     // the shadow map covers the walls and nothing more
-    const size = low ? 1536 : 4096, d = shared.sunDir.value, view = sun.shadow.camera;
+    const size = low ? 1024 : auto ? 2048 : 4096, d = shared.sunDir.value, view = sun.shadow.camera;
     sun.shadow.map?.dispose(); sun.shadow.map = null;
     sun.shadow.mapSize.set(size, size);
     sun.position.copy(d).multiplyScalar(120);
@@ -126,13 +128,15 @@ export function createView(canvas) {
     Object.assign(view, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: 1, far: 5 - box.min.z });
     view.updateProjectionMatrix();
     renderer.shadowMap.needsUpdate = true;
-    refresh();
-    // build every shader now, not in the middle of a fight
+    // Build every shader now, not in the middle of a fight. The driver builds them side by side,
+    // as long as nobody asks for a result before all are done.
+    const mine = loading = ++maps;
     post.begin();
-    renderer.compile(scene, camera);
-    renderer.compile(gunScene, gunCamera);
+    await Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(gunScene, gunCamera)]);
+    if (mine !== loading) return; // another map came in between
+    refresh();
     warmUp();
-    frames = spent = slow = 0;
+    frames = spent = slow = loading = 0;
   }
 
   // draws every body once, so its shapes are on the graphics card before it is needed
@@ -164,7 +168,7 @@ export function createView(canvas) {
     else if (scale > 0.5) { scale = 0.5; resize(); }
   }
   function resize() {
-    renderer.setPixelRatio((low ? 0.75 : Math.min(window.devicePixelRatio, auto ? 1.25 : 2)) * scale);
+    renderer.setPixelRatio((low ? 0.75 : Math.min(window.devicePixelRatio, auto ? 1.25 : 1.5)) * scale);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     camera.aspect = gunCamera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -176,12 +180,16 @@ export function createView(canvas) {
 
   return {
     camera, fx, renderer,
+    get low() { return low; },
     setFov(degrees) { baseFov = degrees; },
-    setMap(map) {
+    // settles when it can be seen
+    async setMap(map) {
       if (map === shown) return;
       shown = map;
       look = LOOKS[map.name] ?? LOOKS['HELL FOUNDRY'];
-      enter(map);
+      await new Promise((r) => setTimeout(r, 30)); // lets the menu say what is going on
+      if (map !== shown) return;
+      const visible = enter(map);
       const { ambient: [above, below], haze, sun: light } = arena.scene;
       scene.fog.color.setRGB(...haze[0]); scene.fog.near = haze[1]; scene.fog.far = haze[2];
       hemi.color.setRGB(...above); hemi.groundColor.setRGB(...below);
@@ -193,6 +201,7 @@ export function createView(canvas) {
 
       bodies.forEach(dress);
       fx.setLook(look);
+      await visible;
     },
     setQuality(name) { // 'auto', 'low' or 'high'
       if (name === (auto ? 'auto' : low ? 'low' : 'high')) return;
@@ -210,18 +219,22 @@ export function createView(canvas) {
     leave(body) { body.pose = null; free.unshift(body); },
     // near: the body of the nearest opponent
     render(cam, near, dt) {
-      if (!arena) return;
+      if (!arena || loading) return;
       time += dt;
       if (cam.active) adapt(dt * 1000);
-      wide += (baseFov + 14 * Math.sqrt(clamp((cam.speed - 16) / 34, 0, 1)) - wide) * (1 - Math.exp(-9 * dt));
+      ads = cam.ads;
+      const zoom = cam.zoom;
+      wide += (baseFov + (1 - ads) * 14 * Math.sqrt(clamp((cam.speed - 16) / 34, 0, 1)) - wide) * (1 - Math.exp(-9 * dt));
       // three.js wants the vertical angle
-      camera.fov = Math.atan(Math.tan(wide * Math.PI / 360) * 9 / 16) * 360 / Math.PI;
+      camera.fov = Math.atan(Math.tan(wide * Math.PI / 360) * 9 / 16 / zoom) * 360 / Math.PI;
       camera.updateProjectionMatrix();
       shakeAmount *= Math.exp(-8 * dt);
-      const s = shakeAmount * 0.05;
+      const s = shakeAmount * 0.05 / zoom;
+      sinceKick += dt;
+      const kick = 0.13 * (Math.exp(-sinceKick / 0.16) - Math.exp(-sinceKick / 0.03)) / Math.sqrt(zoom);
       camera.position.set(cam.x, cam.y, cam.z);
       camera.rotation.set(
-        cam.pitch + Math.sin(time * 71) * s, cam.yaw + Math.sin(time * 83 + 1) * s, cam.roll + Math.sin(time * 59 + 2) * s);
+        cam.pitch + kick + Math.sin(time * 71) * s, cam.yaw + Math.sin(time * 83 + 1) * s, cam.roll + Math.sin(time * 59 + 2) * s);
       camera.updateMatrixWorld();
       inPicture.setFromProjectionMatrix(seenFrom.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const body of bodies) {
@@ -254,8 +267,7 @@ export function createView(canvas) {
 
       post.begin();
       renderer.render(scene, camera);
-      renderer.clearDepth();
-      renderer.render(gunScene, gunCamera);
+      if (ads < 0.93) { renderer.clearDepth(); renderer.render(gunScene, gunCamera); }
       post.end({ exposure: arena.scene.exposure, glow: look.pale ? 0.3 : 0.5, time });
     },
     // body: the opponent who shoots, out of `from`. Without one it is you. empty: that was the last shot in the double barrel
@@ -265,7 +277,9 @@ export function createView(canvas) {
         arms.muzzle(gunAt);
         // same screen position, seen through the world camera's FOV
         const k = Math.tan(camera.fov * Math.PI / 360) / Math.tan(GUN_FOV * Math.PI / 360);
-        muzzle.set(gunAt.x * k, gunAt.y * k, gunAt.z).applyMatrix4(camera.matrixWorld);
+        if (ads > 0.5) muzzle.set(0.04, -0.14, -1); // under the scope, so the trail does not cover the target
+        else muzzle.set(gunAt.x * k, gunAt.y * k, gunAt.z);
+        muzzle.applyMatrix4(camera.matrixWorld);
         arms.fired(empty);
         const spent = SPENT[gun];
         if (spent && (gun !== 5 || empty)) for (let i = gun === 5 ? 2 : 1; i > 0; i--) falling.push([time + spent[0], spent[1]]);
@@ -279,7 +293,7 @@ export function createView(canvas) {
       flashLight.intensity = (auto ? 30 : 60) * look.power;
       if (!ends.length) return;
       dir.fromArray(ends[0]).sub(muzzle).normalize();
-      fx.muzzle(mine ? gunAt : null, muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, pellets);
+      if (!mine || ads < 0.5) fx.muzzle(mine ? gunAt : null, muzzle.x, muzzle.y, muzzle.z, dir.x, dir.y, dir.z, pellets);
       for (const [x, y, z] of ends) {
         dir.set(x, y, z).sub(muzzle);
         const far = dir.length();
@@ -291,6 +305,7 @@ export function createView(canvas) {
     slash(heavy) { arms.slash(heavy); }, // heavy: from behind
     inspect() { arms.inspect(); },
     toss() { arms.toss(); }, // the left hand flicks a coin
+    kick() { sinceKick = 0; }, // the view jumps up and comes back: only the picture, not the aim
     shake(amount) { shakeAmount = Math.min(1, shakeAmount + amount); },
   };
 }

@@ -234,7 +234,7 @@ export function animateKnife(group, knife, hand, { rest, drawFrom, draw, fidget,
   }
 
   return {
-    hand,
+    hand, play,
     slash(heavy) {
       if (sinceCut > 1.1) combo = 0;
       play(heavy ? stab : chain[combo]);

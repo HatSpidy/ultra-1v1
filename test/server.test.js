@@ -133,16 +133,9 @@ test('a new client is told map 0', async (t) => {
 });
 
 for (const who of ['a', 'b']) {
-  test(`player ${who} can change the map: both are told, scores reset, both respawn`, async (t) => {
-    const pass = clock(t);
+  test(`player ${who} can change the map before the match: both are told and respawn`, async (t) => {
     const players = await duel(t);
     const { port, a, b } = players;
-    await place(a, b, at(-20), at(20));
-    a.shoot(2);
-    await b.next('hit');
-    pass(2000);
-    a.shoot(2);
-    for (const p of [a, b]) assert.deepEqual((await p.next('score')).s, { 0: 1, 1: 0 });
 
     players[who].send({ t: 'map', i: 2 });
     for (const p of [a, b]) {
@@ -192,7 +185,7 @@ test('rapid fire is refused', async (t) => {
   a.shoot(1);
   a.shoot(1);
   a.state(at(-20));
-  assert.deepEqual((await b.next('s')).skipped, ['shot', 'hit']);
+  assert.deepEqual((await b.next('s')).skipped, ['shot', 'lock', 'hit']);
   pass(400);
   a.shoot(1);
   assert.equal((await b.next('hit')).hp[1], 40);
@@ -315,7 +308,7 @@ test('a punch deals 25 up close, has a 0.6 s cooldown, and does nothing from far
   await place(a, b, at(0), at(2));
   act(a, 'punch', { hit: true });
   const hit = await b.next('hit');
-  assert.deepEqual([hit.hp[1], hit.how, hit.skipped], [75, 'punch', ['punch']]);
+  assert.deepEqual([hit.hp[1], hit.how, hit.skipped], [75, 'punch', ['punch', 'lock']]);
   pass(450);
   act(a, 'punch', { hit: true });
   assert.deepEqual(await sentTo(b, a, at(0)), []);
@@ -427,18 +420,51 @@ test('a shockwave does not go through a wall', async (t) => {
   assert.deepEqual(await sentTo(b, a, at(14, 10)), ['wave']);
 });
 
-test('a ricochet deals 50, and 15 more for each further coin, never a full 100', async (t) => {
-  for (const [n, dmg] of [[1, 50], [2, 65], [3, 80], [4, 95]]) {
-    const { a, b } = await duel(t);
-    await place(a, b, at(-20), at(20));
-    const ids = Array.from({ length: n }, (_, i) => i);
-    for (const i of ids) act(a, 'coin', coin(i, -20));
-    for (const i of ids) assert.deepEqual(await b.next('coin'), { t: 'coin', id: 0, ...coin(i, -20), skipped: [] });
-    bank(a, ids);
-    assert.deepEqual((await b.next('shot')).coins, ids);
-    const hit = await b.next('hit');
-    assert.deepEqual([hit.hp[1], hit.how], [100 - dmg, 'coin']);
-  }
+test('a ricochet deals 50', async (t) => {
+  const { a, b } = await duel(t);
+  await place(a, b, at(-20), at(20));
+  act(a, 'coin', coin(0, -20));
+  assert.deepEqual(await b.next('coin'), { t: 'coin', id: 0, ...coin(0, -20), skipped: [] });
+  bank(a, [0]);
+  assert.deepEqual((await b.next('shot')).coins, [0]);
+  const hit = await b.next('hit');
+  assert.deepEqual([hit.hp[1], hit.how], [50, 'coin']);
+});
+
+test('coins can be switched off in a 1v1 room, which starts the match again', async (t) => {
+  const { port, a, b } = await duel(t);
+  act(b, 'coins', { on: false });
+  assert.equal((await a.next('coins')).on, false);
+  await a.next('spawn');
+  await place(a, b, at(-20), at(20));
+  act(a, 'coin', coin(0, -20));
+  await a.next('nocoin');
+  assert.deepEqual(await sentTo(b, a, at(-20)), []);
+  const one = connect(port, 'any'), two = connect(port, 'any');
+  await one.next('hello');
+  await two.next('hello');
+  act(one, 'coins', { on: false });
+  one.state(at(0));
+  assert.ok(!(await two.next('s')).skipped.includes('hit'));
+  const three = connect(port, 'any');
+  assert.equal((await three.next('coins')).on, true, 'strangers cannot switch them off');
+});
+
+test('map and coins are locked while a 1v1 runs, and free again after it', async (t) => {
+  const { a, b } = await duel(t);
+  act(a, 'map', { i: 1 });
+  assert.equal((await b.next('map')).i, 1, 'before both pressed Play');
+  act(a, 'ready');
+  act(b, 'ready');
+  assert.equal((await b.next('lock')).on, true);
+  await a.next('lock');
+  await place(a, b, at(-20), at(20));
+  for (const m of [['map', { i: 2 }], ['coins', { on: false }]]) act(a, ...m);
+  assert.deepEqual(await sentTo(b, a, at(-20)), [], 'locked');
+  b.ws.close();
+  assert.equal((await a.next('lock')).on, false, 'the opponent left');
+  act(a, 'map', { i: 2 });
+  assert.equal((await a.next('map')).i, 2);
 });
 
 test('coins that were never thrown, already shot, repeated or landed add nothing', async (t) => {
@@ -461,6 +487,7 @@ test('coins that were never thrown, already shot, repeated or landed add nothing
   bank(a, [1, 1, 1, 1]);
   assert.equal((await b.next('hit')).hp[1], 50, 'counts once');
   await miss([1], 'already shot');
+  pass(2500);
   act(a, 'coin', coin(2, -20));
   await b.next('coin');
   pass(3000);
@@ -472,7 +499,7 @@ test('coins that were never thrown, already shot, repeated or landed add nothing
   assert.deepEqual(await sentTo(b, a, at(-20)), ['shot'], 'no line to the opponent');
 });
 
-test('the server stores 4 coins, refills one per 2.5 s and refuses bad throws', async (t) => {
+test('the server gives one coin, back after 2.5 s, and refuses bad throws', async (t) => {
   const pass = clock(t);
   const { a, b } = await duel(t);
   await place(a, b, at(-20), at(20));
@@ -483,9 +510,9 @@ test('the server stores 4 coins, refills one per 2.5 s and refuses bad throws', 
   assert.deepEqual(await sentTo(b, a, at(-20)), [], 'only with the revolver');
   for (const bad of [{ p: [15, 1, 0] }, { v: [500, 0, 0] }, { v: [null, 0, 0] }, { i: 'x' }, { p: 'abc' }]) act(a, 'coin', { ...coin(0, -20), ...bad });
   assert.deepEqual(await sentTo(b, a, at(-20)), [], 'malformed or out of reach');
-  for (let i = 0; i < 5; i++) act(a, 'coin', coin(i, -20));
+  for (let i = 0; i < 2; i++) act(a, 'coin', coin(i, -20));
   await a.next('nocoin');
-  assert.deepEqual(await sentTo(b, a, at(-20)), ['coin', 'coin', 'coin', 'coin']);
+  assert.deepEqual(await sentTo(b, a, at(-20)), ['coin']);
   pass(2300);
   act(a, 'coin', coin(6, -20));
   await a.next('nocoin');
@@ -563,9 +590,21 @@ async function shots(a, b) {
   return (await b.next('s')).skipped.filter((type) => type === 'shot').length;
 }
 
-test('a loadout has two different guns and a knife', () => {
-  for (const w of [[0, 1, 2], [3, 4, 6], [5, 0, 2]]) assert.ok(validLoadout(w), `${w}`);
+test('a loadout has two different guns and a melee weapon', () => {
+  for (const w of [[0, 1, 2], [3, 4, 6], [5, 0, 8], [0, 1, 9]]) assert.ok(validLoadout(w), `${w}`);
   for (const w of [null, [0, 1], [0, 0, 2], [0, 1, 3], [2, 0, 1], [0, 7, 2], [0, 1.5, 2], [0, '1', 2], [0, 1, 2, 3]]) assert.ok(!validLoadout(w), `${w}`);
+});
+
+for (const [w, early, later] of [[8, 500, 300], [9, 100, 140]]) test(`${WEAPONS[w].name} hits at its own rate`, async (t) => {
+  const pass = clock(t), { a, b, idB } = await duel(t);
+  a.send({ t: 'loadout', w: [0, 1, w] });
+  await b.next('loadout');
+  await place(a, b, at(0, 0), at(0, 2));
+  a.shoot(1, w);
+  assert.equal((await b.next('hit')).hp[idB], 100 - WEAPONS[w].dmg);
+  const counts = [];
+  for (const wait of [early, later]) { pass(wait); a.shoot(0, w); counts.push(await shots(a, b)); }
+  assert.deepEqual(counts, [0, 1]);
 });
 
 test('only the weapons of the own loadout can hit, and a bad loadout is ignored', async (t) => {
@@ -580,6 +619,7 @@ test('only the weapons of the own loadout can hit, and a bad loadout is ignored'
 test('a loadout changed in a fight counts from the next spawn', async (t) => {
   const pass = clock(t);
   const { a, b, idA, idB } = await armed(t);
+  a.send({ t: 'ready' });
   a.send({ t: 'loadout', w: [4, 1, 2] });
   a.shoot(1, 4);
   a.shoot(1, 3);
@@ -609,7 +649,7 @@ test('the double barrel fires twice, then has to load', async (t) => {
   assert.deepEqual([await fire(250), await fire(250), await fire(0)], [1, 1, 0]);
 });
 
-test('strangers always carry the same weapons', async (t) => {
+test('strangers carry the same guns and choose their knife', async (t) => {
   const port = await serve(t), a = connect(port, 'any'), b = connect(port, 'any');
   await a.next('spawn'); await b.next('spawn');
   a.send({ t: 'loadout', w: MINE });
@@ -618,7 +658,6 @@ test('strangers always carry the same weapons', async (t) => {
   a.shoot(0, 0);
   const shot = await b.next('shot');
   assert.equal(shot.w, 0);
-  assert.ok(!shot.skipped.includes('loadout'));
 });
 
 test('coins need a gun that shoots them', async (t) => {

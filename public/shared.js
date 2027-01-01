@@ -3,8 +3,10 @@
 export const HP = 100;
 export const WIN_SCORE = 10;
 // dmg: per hit. A headshot with a single bullet counts as 2 hits, and so does a knife from behind; a shotgun counts pellets.
-// cd: seconds between shots. spread: radius of the cone one metre away. range: only knives have one. coins: can toss them.
+// cd: seconds between shots. spread: radius of the cone one metre away. range: only melee weapons have one. coins: can toss them.
 // double barrel: after every second shot it takes `reload` instead of cd
+// scope: the right mouse button looks through it, and the spread is gone. Only in the sniping mode.
+// zoom: how much nearer it looks. raise: seconds until the eye is at it. bolt: [from, to] after a shot, when the rifle is at the hip
 export const WEAPONS = [
   { name: 'REVOLVER', dmg: 30, maxHits: 2, cd: 0.4, coins: true },
   { name: 'SHOTGUN', dmg: 7, maxHits: 10, pellets: 10, spread: 0.07, cd: 0.9 },
@@ -13,11 +15,21 @@ export const WEAPONS = [
   { name: 'DESERT EAGLE', dmg: 45, maxHits: 2, cd: 0.6, coins: true },
   { name: 'DOUBLE BARREL', dmg: 5, maxHits: 9, pellets: 9, spread: 0.1, cd: 0.25, reload: 1.7 },
   { name: 'BUTTERFLY KNIFE', dmg: 55, maxHits: 2, cd: 0.45, range: 3.4 },
+  { name: 'SNIPER RIFLE', dmg: 100, maxHits: 2, cd: 1.25, spread: 0.09, scope: true, zoom: 4.5, raise: 0.2, bolt: [0.28, 1] },
+  { name: 'SCYTHE', dmg: 75, maxHits: 2, cd: 0.8, range: 4.4 },
+  { name: 'TWIN DAGGERS', dmg: 35, maxHits: 2, cd: 0.24, range: 3.1 },
+  { name: 'HUNTING RIFLE', dmg: 65, maxHits: 2, cd: 0.8, spread: 0.08, scope: true, zoom: 3.2, raise: 0.15, bolt: [0.18, 0.66] },
 ];
 // what a player carries: two different guns and a knife
 export const LOADOUT = [0, 1, 2];
 export const validLoadout = (w) => Array.isArray(w) && w.length === 3 && w.every((i) => Number.isInteger(i) && WEAPONS[i])
-  && w[0] !== w[1] && !WEAPONS[w[0]].range && !WEAPONS[w[1]].range && !!WEAPONS[w[2]].range;
+  && w[0] !== w[1] && !w.some((i) => WEAPONS[i].scope) && !WEAPONS[w[0]].range && !WEAPONS[w[1]].range && !!WEAPONS[w[2]].range;
+// the modes strangers meet in, by room code: the guns everybody carries, next to a knife of their choice
+export const OPEN = {
+  any: { guns: [0, 1] },
+  one: { guns: [0, 1], oneShot: true }, // any hit with a weapon kills
+  snipe: { guns: [7, 4], rifles: [7, 10].filter((i) => WEAPONS[i]), sniping: true }, // slower movement, and a choice of rifle
+};
 // the offset of one bullet or pellet from straight ahead: [right, up] one metre away
 export function scatter({ spread = 0 }) {
   const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
@@ -26,8 +38,8 @@ export function scatter({ spread = 0 }) {
 export const PUNCH = { dmg: 25, cd: 0.6, range: 2.8, parry: 0.25 };
 // fall: the shortest slam that makes a wave. push and up: speed given to whoever is hit
 export const WAVE = { dmg: 15, cd: 0.5, range: 5, fall: 2, push: 14, up: 9 };
-// a ricochet deals base + step per coin. arm: too young to be shot, so a toss still needs aim
-export const COIN = { max: 4, refill: 2.5, speed: 8, up: 9, gravity: 25, size: 0.4, arm: 0.1, base: 35, step: 15 };
+// dmg: of a ricochet. arm: too young to be shot, so a toss still needs aim
+export const COIN = { max: 1, refill: 2.5, speed: 8, up: 9, gravity: 25, size: 0.4, arm: 0.1, dmg: 50 };
 
 // ---------- arena ----------
 // layout rows: x, bottom y, z (centre), full width, height, depth, colour index.
@@ -129,6 +141,11 @@ export const M = {
   HOOK_RANGE: 42, HOOK_SPEED: 40, HOOK_PULL: 130, HOOK_TIME: 1.8, HOOK_WAIT: 1.2, HOOK_JUMP: 13, HOOK_NEAR: 2.2,
 };
 
+// Sniping is slower and stays closer to the ground. The jump is the same, so every ledge can still be reached.
+const CALM = { WALK: 11, DASH_SPEED: 30, DASH_JUMP_SPEED: 20, SLIDE_SPEED: 17, WALL_JUMPS: 1 };
+const FULL = Object.fromEntries(Object.keys(CALM).map((key) => [key, M[key]]));
+export const setMoves = (sniping) => Object.assign(M, sniping ? CALM : FULL);
+
 export const newPlayer = (s) => ({
   x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0, h: M.TALL,
   ground: false, coyote: 0, buffer: 0, wallJumps: 0, stamina: M.STAMINA,
@@ -200,7 +217,7 @@ function unhook(p, events) {
   events.push('unhook');
 }
 
-// input: { f, r, yaw, jump, dash, slide, slideHeld, hook, hookHeld }. hook: the point a thrown hook lands on, only on the press. jump/dash/slide are true only on the press.
+// input: { f, r, yaw, jump, dash, slide, slideHeld, slow, hook, hookHeld }. slow: share of the walking speed, while aiming. hook: the point a thrown hook lands on, only on the press. jump/dash/slide are true only on the press.
 // Returns the names of things that happened, for sound and camera effects.
 export function step(p, input, dt) {
   const events = [];
@@ -379,8 +396,9 @@ export function step(p, input, dt) {
       const from = Math.hypot(p.vx, p.vz);
       const carried = len && from > M.WALK + 0.5 && p.vx * wx + p.vz * wz > -1; // -1: a plain sidestep counts
       const k = 1 - Math.exp(-(len ? M.GROUND_ACCEL : M.GROUND_STOP) * dt);
-      p.vx += (wx * M.WALK - p.vx) * k;
-      p.vz += (wz * M.WALK - p.vz) * k;
+      const walk = M.WALK * (input.slow ?? 1);
+      p.vx += (wx * walk - p.vx) * k;
+      p.vz += (wz * walk - p.vz) * k;
       if (carried) {
         const s = (M.WALK + (from - M.WALK) * Math.exp(-M.CARRY * dt)) / Math.hypot(p.vx, p.vz);
         p.vx *= s; p.vz *= s;

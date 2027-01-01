@@ -24,8 +24,17 @@
   #low.on { opacity: 1; animation: beat 1.1s ease-in-out infinite; }
   @keyframes beat { 0%, 60%, 100% { opacity: .62; } 12% { opacity: 1; } 24% { opacity: .7; } 34% { opacity: .92; } }
 
-  #crosshair { left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #000b; }
+  #crosshair { left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; }
+  #crosshair svg, #preview svg { position: absolute; left: 50%; top: 50%; translate: -50% -50%; fill: none; stroke: currentColor; stroke-width: 2; }
+  #preview { position: relative; height: 64px; margin-top: 8px; border-radius: 4px; background: linear-gradient(90deg, #1d1a1c 0 33%, #8a6a52 33% 66%, #cfd6dc 66%); }
   #crosshair.hook { outline: 1.5px solid #7fe0ff; outline-offset: 5px; }
+  /* the scope: a dark tube around a round picture, and the cross */
+  #scope { inset: 0; opacity: 0; will-change: opacity, transform; }
+  #scope > * { position: absolute; }
+  #scopeedge { inset: -25vmax; will-change: transform; background: radial-gradient(circle at center, #0000 0 34vmin, #0006 39vmin, #000e 42.5vmin, #000 44vmin); }
+  #scope svg { left: 50%; top: 50%; width: 88vmin; height: 88vmin; margin: -44vmin; }
+  #scope path { stroke: #000; fill: none; }
+  #scope circle { fill: #ff2a1a; }
   #hit { left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px; opacity: 0; color: #fff; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
   #hit path { stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; fill: none; }
   #hit .ring { display: none; }
@@ -85,7 +94,7 @@
   button:hover { background: #ffffff30; }
   #play { width: 100%; font-size: 28px; line-height: 1; padding: 17px; background: var(--red); color: #140504; }
   #play:hover { background: #ff6a54; }
-  #modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border: 0; padding: 0; font-family: var(--wide); font-stretch: condensed; }
+  #modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border: 0; padding: 0; font-family: var(--wide); font-stretch: condensed; }
   #modes legend { position: absolute; clip-path: inset(50%); }
   #modes label { display: grid; place-content: center; position: relative; margin: 0; padding: 10px 6px; min-height: 48px; font-size: 16px; line-height: 1.15; text-align: center; font-weight: 700; color: var(--dim); background: #ffffff12; border-bottom: 3px solid #0000; border-radius: 4px; cursor: pointer; }
   #modes label:hover { background: #ffffff26; }
@@ -99,10 +108,11 @@
   output { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
   .row { display: flex; gap: 8px; }
   .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); column-gap: 12px; }
-  .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; }
+  .slots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 12px; }
   #link { flex: 1; min-width: 0; }
   #link, select { width: 100%; padding: 8px 10px; font: inherit; color: var(--bone); background: #161214; border: 1px solid #ffffff38; border-radius: 4px; }
   .slots select { padding: 8px 2px; font-size: 13px; }
+  select:disabled { opacity: .5; }
   option { color: var(--bone); background: #161214; }
   .note { margin-top: 4px; font-size: 13px; color: var(--dim); }
   input[type=range] { display: block; width: 100%; height: 22px; accent-color: var(--red); }
@@ -130,9 +140,10 @@
 <canvas id="game"></canvas>
 
 <div id="hud">
+  <div id="scope"><div id="scopeedge"></div><svg viewBox="-100 -100 200 200" aria-hidden="true"><path stroke-width=".45" d="M-60 0H-2M2 0H60M0-60V-2M0 2V60M-40-2V2M-30-2V2M-20-2V2M-10-2V2M40-2V2M30-2V2M20-2V2M10-2V2M-2 10H2M-2 20H2M-2 30H2M-2 40H2M-2-10H2M-2-20H2M-2-30H2"/><path stroke-width="2.4" d="M-100 0H-58M100 0H58M0 100V58"/><circle r=".7"/></svg></div>
   <div id="low"></div>
   <div id="hurt"></div>
-  <div id="crosshair"></div>
+  <div id="crosshair"><svg viewBox="-20 -20 40 40" aria-hidden="true"></svg></div>
   <svg id="hit" viewBox="0 0 34 34" aria-hidden="true"><path d="M4 4l7 7M30 4l-7 7M4 30l7-7M30 30l-7-7"/><path class="ring" d="M17 6.5a10.5 10.5 0 1 0 .01 0"/></svg>
   <div id="score"><small>You</small><span id="mine">0</span><span class="sep"></span><span id="foe">0</span><small>Foe</small></div>
   <ol id="board" hidden></ol>
@@ -160,13 +171,16 @@
           <legend>Mode</legend>
           <label><input type="radio" name="mode" value="room" checked>1v1 room</label>
           <label><input type="radio" name="mode" value="anyone">Play with anyone</label>
+          <label><input type="radio" name="mode" value="snipe">Sniping</label>
           <label><input type="radio" name="mode" value="practice">Bot</label>
         </fieldset>
         <p class="about" data-for="room">You and a friend, with a grappling hook. Send them the link. First to 10 kills wins.</p>
         <p class="about" data-for="anyone" hidden>Everybody against everybody, up to 5 players, no hook. You join the fight at once. First to 15 kills wins.</p>
+        <p class="about" data-for="snipe" hidden>Sniper rifles on the big map, up to 5 players, with slower movement. One shot kills. First to 15 wins.</p>
         <p class="about" data-for="practice" hidden>Practice alone against a bot. First to 10 kills wins.</p>
         <button id="play" autofocus>Play</button>
         <p id="status" aria-live="polite"></p>
+        <p id="rescued" class="note" hidden>The game stopped suddenly last time, so Graphics is on Low now. You can change it below.</p>
         <div data-for="room">
           <label for="link">Room link: send it to your opponent</label>
           <div class="row"><input id="link" readonly><button id="copy">Copy</button></div>
@@ -174,19 +188,33 @@
         <div class="pair">
           <div data-for="practice" hidden><label for="level">Difficulty</label><select id="level"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></div>
           <div data-for="room practice"><label for="map">Environment</label><select id="map" aria-describedby="mapnote"></select></div>
+          <div data-for="room practice"><label for="coin">Coin</label><select id="coin"><option value="on">On</option><option value="off">Off</option></select></div>
+          <div data-for="anyone" hidden><label for="hits">Damage</label><select id="hits"><option value="any">Normal</option><option value="one">One shot kills</option></select></div>
           <div><label for="quality">Graphics</label><select id="quality"><option value="auto" selected>Auto: smooth</option><option value="low">Low: fastest</option><option value="high">High</option></select></div>
         </div>
-        <p id="mapnote" class="note" data-for="room">Changing the environment restarts the match for both players.</p>
-        <div data-for="room practice">
+        <p id="mapnote" class="note" data-for="room"></p>
+        <div>
           <div class="slots" role="group" aria-label="Your weapons">
-            <div><label for="slot0">1 Gun</label><select id="slot0"></select></div>
-            <div><label for="slot1">2 Gun</label><select id="slot1"></select></div>
-            <div><label for="slot2">3 Knife</label><select id="slot2"></select></div>
+            <div data-for="room practice"><label for="slot0">1 Gun</label><select id="slot0"></select></div>
+            <div data-for="room practice"><label for="slot1">2 Gun</label><select id="slot1"></select></div>
+            <div data-for="snipe" hidden><label for="rifle">1 Rifle</label><select id="rifle"></select></div>
+            <div><label for="slot2">3 Melee</label><select id="slot2"></select></div>
           </div>
           <p id="slotnote" class="note" aria-live="polite"></p>
         </div>
         <label for="sens">Mouse sensitivity<output for="sens"></output></label>
         <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1">
+        <div data-for="snipe" hidden>
+          <label for="scopesens">Scope sensitivity<output for="scopesens"></output></label>
+          <input id="scopesens" type="range" min="0.2" max="2" step="0.05" value="1">
+        </div>
+        <div class="pair">
+          <div><label for="crossshape">Crosshair</label><select id="crossshape"></select></div>
+          <div><label for="crosscolour">Colour</label><select id="crosscolour"></select></div>
+        </div>
+        <label for="crosssize">Crosshair size<output for="crosssize"></output></label>
+        <input id="crosssize" type="range" min="0.5" max="2" step="0.1" value="1">
+        <div id="preview" aria-hidden="true"><svg viewBox="-20 -20 40 40"></svg></div>
         <label for="fov">Field of view<output for="fov"></output></label>
         <input id="fov" type="range" min="80" max="125" step="1" value="105">
         <label for="vol">Volume<output for="vol"></output></label>
@@ -202,8 +230,9 @@
           <dt>Slide, Space</dt><dd>Jump and keep your speed, also off a wall</dd>
           <dt>Shift, Space</dt><dd>Dash jump: far and fast, costs two bars</dd>
           <dt data-for="room practice">E, hold</dt><dd data-for="room practice">Grappling hook, on walls or your opponent. Let go to fly on, Space to leap off. A ring around the dot means it will reach</dd>
-          <dt>Left mouse</dt><dd>Shoot or slash. A knife kills from behind</dd>
-          <dt>Right mouse</dt><dd>Revolver or Desert Eagle: toss a coin. Shoot it and the shot jumps to your opponent. More coins, more damage</dd>
+          <dt>Left mouse</dt><dd>Shoot or slash. A stab from behind does double damage</dd>
+          <dt data-for="snipe" hidden>Right mouse, hold</dt><dd data-for="snipe" hidden>Look through the scope. Shoot the moment it is up for a quickscope. From the hip the rifle is wild</dd>
+          <dt data-for="room anyone practice">Right mouse</dt><dd data-for="room anyone practice">Revolver or Desert Eagle: toss your coin. Shoot it and the shot jumps to your opponent. It is back after 2.5 seconds</dd>
           <dt>F</dt><dd>Punch. Just before a shot or slash hits you it parries: no damage, full health and stamina</dd>
           <dt>1, 2, 3, wheel</dt><dd>Change weapon</dd>
           <dt>Q</dt><dd>Last weapon</dd>
@@ -216,6 +245,7 @@
   </div>
 </main>
 
+<script>fetch('/api/ws').catch(() => {}); // wakes the server while the game loads</script>
 <script type="module" src="/game.js"></script>
 </body>
 </html>

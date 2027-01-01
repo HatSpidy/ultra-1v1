@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRooms, PUBLIC } from '../public/rules.js';
-import { spawnsOf } from '../public/shared.js';
+import { HP, WEAPONS, spawnsOf } from '../public/shared.js';
 
 const sit = (rooms, key) => { const got = [], p = rooms.join('r', (m) => got.push(m), key); return { ...p, got, last: (t) => got.findLast((m) => m.t === t) }; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -41,8 +41,8 @@ test('a third player with another key finds it full', () => {
 });
 
 // strangers in "play with anyone"
-const crowd = (rooms) => (key) => {
-  const got = [], p = rooms.join('any', (m) => got.push(m), key), last = (t) => got.findLast((m) => m.t === t);
+const crowd = (rooms, kind = 'any') => (key) => {
+  const got = [], p = rooms.join(kind, (m) => got.push(m), key), last = (t) => got.findLast((m) => m.t === t);
   return { ...p, got, last, id: last('hello').id, n: () => last('players').n, at: (x, z = 0, y = 0) => p.receive({ t: 's', s: [x, y, z, 0, 0, 1.8, 0, 0, 0] }) };
 };
 test('play with anyone: five share a room, a sixth opens another, and comes over when a seat is free', () => {
@@ -131,4 +131,63 @@ test('a free-for-all goes to 15, and the next one starts even if somebody left m
   c.leave();
   t.mock.timers.tick(4000);
   assert.deepEqual([b.last('score').s, b.last('spawn').hp], [{ 0: 0, 1: 0 }, 100]);
+});
+
+test('each kind of free-for-all is a pool of its own, also for a key that comes back', () => {
+  const rooms = createRooms(), kinds = ['any', 'one', 'snipe'];
+  for (const kind of kinds) { const join = crowd(rooms, kind), a = join('a'); join('b'); assert.deepEqual([a.n(), a.last('map').i], [2, PUBLIC.map]); }
+  for (const kind of kinds) { const back = crowd(rooms, kind)('a'); assert.ok(back.last('hello').kept); assert.equal(back.n(), 2); }
+  const link = []; // not a kind, although every object has one
+  rooms.join('constructor', (m) => link.push(m), 'a');
+  assert.equal(link.find((m) => m.t === 'map').i, 0);
+});
+// two players a few metres apart in a free-for-all
+function pair(kind) {
+  const join = crowd(createRooms(), kind), a = join('a'), b = join('b');
+  const shoot = (w, more) => a.receive({ t: 'shoot', w, hits: 1, ends: [], on: 1, ...more });
+  const stand = () => { a.at(0); b.at(2); };
+  return { a, b, stand, shoot, hp: () => b.last('hit')?.hp[1] };
+}
+test('strangers choose their knife, and only that', () => {
+  for (const [kind, guns] of [['any', [0, 1]], ['one', [0, 1]], ['snipe', [7, 4]]]) {
+    const { a, b, stand, shoot } = pair(kind);
+    a.receive({ t: 'loadout', w: [3, 5, 6] });
+    assert.deepEqual(b.last('loadout'), { t: 'loadout', id: 0, w: [...guns, 6] });
+    stand();
+    for (let w = 0; w < WEAPONS.length; w++) shoot(w, { hits: 0 });
+    assert.deepEqual(b.got.filter((m) => m.t === 'shot').map((m) => m.w).sort(), [...guns, 6].sort());
+    a.receive({ t: 'loadout', w: [3, 5, 8] });
+    assert.equal(b.last('loadout').w[2], 8, 'still in the menu, although already standing in the arena');
+    a.receive({ t: 'loadout', w: [3, 5, 6] });
+    a.receive({ t: 'ready' });
+    a.receive({ t: 'loadout', w: [3, 5, 2] });
+    assert.equal(b.last('loadout').w[2], 6, 'not in the middle of a life');
+  }
+});
+test('one shot: guns, knives and ricochets kill at once, a fist does not', () => {
+  for (const [w, more] of [[0], [1], [2], [0, { coins: [1] }]]) {
+    const { a, b, stand, shoot, hp } = pair('one');
+    stand();
+    if (more) { a.receive({ t: 'coin', i: 1, p: [0, 1.5, 0], v: [0, 5, 0] }); }
+    shoot(w, more);
+    assert.equal(hp(), 0);
+    assert.equal(b.last('die').id, 1);
+  }
+  const { a, b, stand, shoot, hp } = pair('one');
+  stand();
+  a.receive({ t: 'punch', hit: true, on: 1 });
+  assert.ok(hp() > 0 && hp() < HP);
+  b.receive({ t: 'punch', hit: false });
+  shoot(0);
+  assert.ok(a.last('parry'));
+  assert.equal(b.last('die'), undefined);
+});
+test('normal damage elsewhere, and a sniper rifle kills with one hit', () => {
+  const any = pair('any'), snipe = pair('snipe');
+  any.stand(); any.shoot(0);
+  assert.equal(any.hp(), HP - WEAPONS[0].dmg);
+  snipe.stand(); snipe.shoot(4);
+  assert.equal(snipe.hp(), HP - WEAPONS[4].dmg);
+  snipe.shoot(7);
+  assert.equal(snipe.hp(), 0);
 });

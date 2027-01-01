@@ -2,7 +2,10 @@ import * as THREE from './three.module.js';
 import { NOISE, BUMP } from './hands.js';
 import { buildKnife, animateKarambit } from './karambit.js';
 import { buildButterfly, animateButterfly } from './butterfly.js';
-import { rifle, eagle, doubleBarrel } from './guns.js';
+import { buildScythe, animateScythe } from './scythe.js';
+import { buildDaggers, animateDaggers } from './daggers.js';
+import { handle, strap, HANDLES } from './grips.js';
+import { rifle, sniper, hunting, eagle, doubleBarrel } from './guns.js';
 
 // Weapon models. They point to -z with the grip near the origin.
 // Every part carries `wear` per vertex: 1 where an edge rubs against hands and holsters. The shaders do the rest.
@@ -179,7 +182,10 @@ function makeMaterials(envMap) {
     shell: used(0x6d1512, 0, 0.42, 0x9a4a44, 0.35, 0.4),
     pistolWood: walnut([-0.128, -0.12, 0.052, 0.07]),
     stockWood: walnut([-0.202, -0.055, 0.052, 0.055]),
-    gripBlack: walnut([-0.16, -0.1, 0.085, 0.095], 0x232427),
+    huntingWood: walnut([-0.19, -0.1, 0.05, 0.07], 0x6e4526),
+    gripBlack: walnut([-0.16, -0.1, 0.085, 0.095], 0x1f232a),
+    olive: used(0x3b4130, 0, 0.6, 0x6b6f58, 0.6, 0.4),
+    lens: new THREE.MeshStandardMaterial({ color: 0x1a1030, metalness: 1, roughness: 0.08, envMap, envMapIntensity: 1.6 }),
     chamber: new THREE.MeshBasicMaterial({ color: 0x08080a, side: THREE.DoubleSide }),
     bore: new THREE.MeshBasicMaterial({ color: 0x020202 }),
     sight: new THREE.MeshBasicMaterial({ color: 0xff7a22 }),
@@ -283,20 +289,20 @@ export function buildWeapons(parent, envMap, withHands) {
     hammer.position.set(0, 0.08, 0.095);
     parts.hammer = add(hammer);
 
-    add(ring(0.036, 0.0055, 0.045, -0.062), M.blued);
+    add(strap([[0.1, -0.034], [0.09, -0.066], [0.062, -0.089], [0.022, -0.087], [-0.012, -0.07], [-0.03, -0.04]], 0.013), M.blued);
     const trigger = new THREE.Group();
     add(slab([[0.05, -0.03], [0.06, -0.06, 0.066, -0.08], [0.056, -0.08], [0.045, -0.06, 0.036, -0.03]], 0.012, 0.002).translate(0, 0.03, 0.043), M.steel, trigger);
     trigger.position.set(0, -0.03, -0.043);
     parts.trigger = add(trigger);
-    add(slab([[-0.02, -0.038], [-0.1, 0.03], [-0.125, -0.03, -0.12, -0.08], [-0.15, -0.17, -0.185, -0.225], [-0.175, -0.25, -0.128, -0.24], [-0.09, -0.2, -0.08, -0.14], [-0.055, -0.09, -0.02, -0.038]], 0.046, 0.016), M.pistolWood);
-    add(slab([[-0.09, 0.028], [-0.105, 0.03], [-0.13, -0.03, -0.125, -0.08], [-0.155, -0.17, -0.19, -0.225], [-0.183, -0.232], [-0.142, -0.165, -0.114, -0.08], [-0.118, -0.03, -0.09, 0.02]], 0.018, 0.003), M.blued); // back strap
-    add(slab([[-0.128, -0.234], [-0.18, -0.235], [-0.186, -0.246], [-0.13, -0.248]], 0.034, 0.004), M.blued); // butt cap
-    add(turned([[0, 0], [0, 0.0105], [0.002, 0.0105], [0.003, 0.009, 1], [0.002, 0.008], [0.0026, 0]], 0, 0, 24).rotateY(Math.PI / 2).translate(-0.0225, -0.052, 0.09), M.brass);
-    screw(0.005, 0.0222, -0.128, -0.17, 0.2, M.brass);
+    // steel frame with walnut panels let into both sides
+    add(handle(HANDLES.revolver), M.blued);
+    add(handle(HANDLES.revolver, [1.12, -0.012, -0.204, 0.0032]), M.pistolWood);
+    add(slab([[-0.066, 0.05], [-0.088, 0.03], [-0.097, -0.004], [-0.108, 0.002], [-0.104, 0.03], [-0.09, 0.075]], 0.022, 0.005), M.blued); // the hump the web of the hand sits under
+    screw(0.0045, 0.0265, -0.108, -0.135, 0.2, M.brass);
     if (withHands) {
       parts.grip = {
-        at: [0.039, -0.123, 0.112], turn: [0.085, 0.025, -0.007], wrist: [0.357, 0.201, -0.036],
-        curls: { thumb: 1.1, index: [0.196, 0.008, 0], middle: [0.777, 0.839, 0.698], ring: [0.968, 0.741, 0.622], pinky: [0.875, 0.702, 0.468] },
+        at: [0.058, -0.065, 0.096], turn: [-0.294, 0.312, 0.014], wrist: [0.3, 0.2, -0.05],
+        curls: { thumb: [1.05, 1.05, 1.05], index: [-0.012, 0.163, 0.352], middle: [0.632, 0.72, 0.991], ring: [0.551, 0.702, 0.643], pinky: [0.344, 0.545, 0.224] },
       };
     }
   });
@@ -354,22 +360,20 @@ export function buildWeapons(parent, envMap, withHands) {
       parts.spent = new THREE.Group();
       for (const [geo, mat] of shell(-0.04)) parts.spent.add(new THREE.Mesh(geo, mat));
     }
-    add(ring(0.038, 0.0055, -0.055, -0.028), M.park);
+    add(strap([[0.004, 0.006], [-0.004, -0.03], [-0.03, -0.055], [-0.07, -0.055], [-0.1, -0.035], [-0.115, 0.004]], 0.014), M.park);
     const trigger = new THREE.Group();
     add(slab([[-0.05, 0.005], [-0.035, -0.025, -0.03, -0.045], [-0.04, -0.045], [-0.055, -0.02, -0.065, 0.005]], 0.012, 0.002).translate(0, 0, -0.057), M.steel, trigger);
     trigger.position.z = 0.057;
     parts.trigger = add(trigger);
     add(pin(0.0055, 0.034, -0.1, -0.006), M.steel); // safety button
     // cut down to a bare pistol grip
-    add(slab([[-0.11, 0.012], [-0.165, 0.09], [-0.222, 0.088, -0.238, 0.03], [-0.252, -0.035, -0.247, -0.12], [-0.215, -0.15, -0.17, -0.135], [-0.15, -0.05, -0.11, 0.012]], 0.054, 0.016), M.stockWood);
-    add(slab([[-0.166, -0.128], [-0.21, -0.143], [-0.249, -0.118], [-0.252, -0.126], [-0.212, -0.154], [-0.163, -0.136]], 0.04, 0.003), M.park); // grip cap
-    add(slab([[-0.165, 0.097], [-0.195, 0.099, -0.226, 0.072], [-0.222, 0.066], [-0.195, 0.088, -0.165, 0.084]], 0.02, 0.003), M.park); // tang over the wrist
-    add(turned([[0, 0], [0, 0.0042], [0.002, 0.0036, 1], [0.002, 0]], 0, 0, 16).rotateX(Math.PI / 2).translate(0, 0.0945, 0.186), M.steel);
-    screw(0.0052, 0.0262, -0.2, -0.115, 0.5);
+    add(handle(HANDLES.shotgun), M.stockWood);
+    add(slab([[-0.17, -0.133], [-0.212, -0.142], [-0.253, -0.13], [-0.255, -0.137], [-0.212, -0.151], [-0.167, -0.141]], 0.036, 0.003), M.park); // grip cap
+    add(slab([[-0.14, 0.104], [-0.196, 0.106, -0.219, 0.062], [-0.212, 0.052], [-0.19, 0.092, -0.14, 0.094]], 0.016, 0.002), M.park); // tang over the wrist
     if (withHands) {
       parts.grip = {
-        at: [0.047, -0.062, 0.226], turn: [0.05, 0.03, -0.05], wrist: [0.4, 0.25, -0.05],
-        curls: { thumb: [0.95, 0.9, 0.7], index: [0.3, 0.1, 0.05], middle: [0.72, 0.68, 0.6], ring: [0.76, 0.68, 0.58], pinky: [0.7, 0.68, 0.5] },
+        at: [0.061, -0.038, 0.192], turn: [-0.286, 0.389, 0.085], wrist: [0.4, 0.25, -0.05],
+        curls: { thumb: [1.05, 1.05, 1.05], index: [-0.023, 0.107, 0.093], middle: [0.631, 0.777, 0.492], ring: [0.602, 0.653, 0.611], pinky: [0.467, 0.449, 0.363] },
       };
       parts.support = { // the left hand under the pump, elbow out to the left. Relative to the pump
         on: pump, at: [-0.014, -0.014, -0.388], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],
@@ -379,17 +383,21 @@ export function buildWeapons(parent, envMap, withHands) {
   });
 
   const knife = (make, animate, y) => {
-    const g = build([0, 0, -0.2], (add, parts) => { parts.knife = add(make({ slab, extrude, outline, pin, M })); });
+    const g = build([0, 0, -0.2], (add, parts) => { parts.knife = add(make({ slab, extrude, outline, turned, pin, weld, M })); });
     g.userData.knife.position.y = y; // the grip where the opponent's fist is
     if (withHands) g.userData.anim = animate(g, g.userData.knife, envMap);
     return g;
   };
-  const tools = { slab, beam, turned, bar, pin, engraving, shell, M };
+  const tools = { handle, strap, HANDLES, slab, beam, turned, bar, pin, engraving, shell, M };
   return [
     revolver, shotgun, knife(buildKnife, animateKarambit, -0.015),
     build([0, 0.07, -0.69], (...a) => rifle(...a, tools)),
     build([0, 0.088, -0.49], (...a) => eagle(...a, tools)),
     build([0, 0.084, -0.68], (...a) => doubleBarrel(...a, tools, withHands)),
     knife(buildButterfly, animateButterfly, 0),
+    build([0, 0.072, -0.88], (...a) => sniper(...a, tools)),
+    knife(buildScythe, animateScythe, 0),
+    knife(buildDaggers, animateDaggers, 0),
+    build([0, 0.072, -0.82], (...a) => hunting(...a, tools)),
   ];
 }

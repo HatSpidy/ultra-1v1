@@ -9,19 +9,19 @@ const LEVELS = {
   normal: { react: 260, turn: 7, miss: 0.06, pause: 0.3, brave: 0.7 },
   hard: { react: 150, turn: 12, miss: 0.035, pause: 0.08, brave: 1 },
 };
-const LIKE = [15, 6, 1.5, 12, 15, 4, 1.5]; // the distance each weapon is best at
+const LIKE = [15, 6, 1.5, 12, 15, 4, 1.5, 30, 2.5, 1.5, 25]; // the distance each weapon is best at
 const DT = 1 / 120;
 const rnd = (n) => (Math.random() - 0.5) * 2 * n;
 const randomLoadout = () => {
   const pick = (list) => list.splice(Math.floor(Math.random() * list.length), 1)[0];
-  const guns = [...WEAPONS.keys()].filter((i) => !WEAPONS[i].range), knives = [...WEAPONS.keys()].filter((i) => WEAPONS[i].range);
+  const guns = [...WEAPONS.keys()].filter((i) => !WEAPONS[i].range && !WEAPONS[i].scope), knives = [...WEAPONS.keys()].filter((i) => WEAPONS[i].range);
   return [pick(guns), pick(guns), pick(knives)];
 };
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Looks like a WebSocket to the game. level(): easy, normal or hard. active(): false while the player is in the menu.
 export function practiceLink({ level, active, map }) {
-  const rooms = createRooms();
+  const rooms = createRooms({ free: true });
   const link = { readyState: 0 };
   let me, bot, timer;
   link.send = (text) => { const m = JSON.parse(text); if (link.readyState === 1) me.receive(m); };

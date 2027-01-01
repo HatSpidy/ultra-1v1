@@ -1,5 +1,5 @@
 import {
-  WEAPONS, LOADOUT, validLoadout, scatter, PUNCH, WAVE, COIN, SPAWNS, MAPS, spawnsOf, HP, M, setMap, newPlayer, step, shove, shootRay, slash,
+  WEAPONS, LOADOUT, OPEN, validLoadout, scatter, PUNCH, WAVE, COIN, SPAWNS, MAPS, spawnsOf, HP, M, setMap, setMoves, newPlayer, step, shove, shootRay, slash,
   coinAt, coinLife, refill, takeCoin, ricochet, rearm,
 } from './shared.js';
 import { createCamera } from './camera.js';
@@ -11,6 +11,13 @@ import { practiceLink } from './bot.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
+// The flag is only left behind when the computer or the browser went down in the middle of a game.
+if (localStorage.getItem('playing')) {
+  localStorage.removeItem('playing');
+  localStorage.setItem('quality', 'low');
+  $('rescued').hidden = false;
+}
+window.addEventListener('pagehide', () => localStorage.removeItem('playing'));
 const view = createView(canvas);
 // the graphics driver gave up: say so instead of showing a dead picture
 canvas.addEventListener('webglcontextlost', () => {
@@ -45,10 +52,11 @@ function setting(id, apply) {
   apply(Number(el.value));
   el.oninput = () => { localStorage.setItem(id, el.value); apply(Number(el.value)); };
 }
-let sens = 1;
+let sens = 1, scopeSens = 1;
 $('level').value = localStorage.getItem('level') ?? 'normal';
 $('level').onchange = () => localStorage.setItem('level', $('level').value);
 setting('sens', (v) => { sens = v; });
+setting('scopesens', (v) => { scopeSens = v; });
 setting('fov', (v) => view.setFov(v));
 setting('vol', (v) => sfx.volume(v));
 hud.quality((q) => { view.setQuality?.(q); view.fx.quality(q === 'low'); });
@@ -57,7 +65,7 @@ const heard = { x: 0, y: 0, z: 0 };
 view.fx.onBounce((name, x, y, z) => { heard.x = x; heard.y = y; heard.z = z; sfx.play(name, heard); });
 
 // what the opponent's hands are heard doing after a shot, or after the last one in the gun: [sound, delay in seconds]
-const HANDLING = { 1: [['rack', 0.25]], 5: [['breakOpen', 0.3], ['shellsIn', 1.08], ['snapShut', 1.4]] };
+const HANDLING = { 1: [['rack', 0.25]], 5: [['breakOpen', 0.3], ['shellsIn', 1.08], ['snapShut', 1.4]], 7: [['boltBack', 0.48], ['boltForward', 0.68]], 10: [['boltBack', 0.32], ['boltForward', 0.45]] };
 
 // ---------- state ----------
 let me = newPlayer(SPAWNS[0]);
@@ -70,10 +78,15 @@ let near = null; // the nearest one alive: whose steps are heard and who throws 
 const ready = WEAPONS.map(() => 0);
 let punchReady = 0, frozen = -1000; // frozen: when a parry stopped the picture
 let hooked = null; // the opponent my hook is on
-let coins = [], purse = { n: COIN.max, at: 0 }, nextCoin = 0; // coins in the air: { id: who threw it, i, born, life, p, v }
+let coinsOn = true, coins = [], purse = { n: COIN.max, at: 0 }, nextCoin = 0; // coins in the air: { id: who threw it, i, born, life, p, v }
 const keys = new Set();
 let pressed = { jump: false, dash: false, slide: false, hook: false };
-let firing = false, tossing = false;
+let firing = false, tossing = false, aiming = false;
+// ads: how far the scope is up, 0 to 1. The bolt is worked at the hip, then the eye goes back by itself
+let ads = 0, lens = WEAPONS[7], raisedAt = 0, snipedAt = -9999, trailX = 0, trailY = 0, lookX = 0, lookY = 0;
+const LOWER = 0.16, SHARP = 0.85; // seconds, and the share from which the rifle is exact: that is the quickscope
+const eased = (k) => k * k * (3 - 2 * k);
+const zoomNow = () => lens.zoom ** eased(ads); // grows by the same share every moment, which looks even
 // The last press of fire and punch: { at, w, seen }. It is kept for a moment, so one shorter than a frame
 // or just before the cooldown ends still counts.
 let clicked = null, punching = null;
@@ -82,7 +95,7 @@ const press = () => ({ at: performance.now(), w: weapon, seen: false });
 const playing = () => document.pointerLockElement === canvas;
 
 // ---------- input ----------
-const release = () => { keys.clear(); firing = tossing = false; clicked = punching = null; pressed = { jump: false, dash: false, slide: false, hook: false }; };
+const release = () => { keys.clear(); firing = tossing = aiming = false; clicked = punching = null; pressed = { jump: false, dash: false, slide: false, hook: false }; };
 // Browsers refuse for about a second after Esc, so keep asking for a moment.
 async function lock() {
   sfx.unlock();
@@ -99,7 +112,16 @@ async function lock() {
   else showStatus();
 }
 $('play').onclick = lock;
-document.addEventListener('pointerlockchange', () => { release(); hud.menu(!playing(), 'Resume'); });
+document.addEventListener('pointerlockchange', () => {
+  release();
+  hud.menu(!playing(), 'Resume');
+  if (playing()) {
+    localStorage.setItem('playing', '1');
+    if (!started) carry();
+    started = true;
+    send({ t: 'ready' });
+  } else localStorage.removeItem('playing');
+});
 window.addEventListener('blur', release);
 
 const ACTIONS = { Space: 'jump', ShiftLeft: 'dash', ShiftRight: 'dash', KeyC: 'slide', KeyE: 'hook' };
@@ -117,16 +139,17 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => keys.delete(e.code));
 document.addEventListener('mousemove', (e) => {
   if (!playing()) return;
-  yaw -= e.movementX * 0.002 * sens;
-  pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * 0.002 * sens));
+  const k = eased(ads), turn = 0.002 * sens / zoomNow() * (1 + (scopeSens - 1) * k); // as fast on the screen as without the scope
+  yaw -= e.movementX * turn;
+  pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * turn));
 });
 document.addEventListener('mousedown', (e) => {
   if (!playing()) return;
   if (e.button === 0) { firing = true; clicked = press(); }
-  if (e.button === 2) tossing = true;
+  if (e.button === 2) tossing = aiming = true;
 });
 document.addEventListener('contextmenu', (e) => { if (playing()) e.preventDefault(); });
-document.addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; });
+document.addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; if (e.button === 2) aiming = false; });
 document.addEventListener('wheel', (e) => { if (playing() && e.deltaY) pick((loadout.indexOf(weapon) + (e.deltaY > 0 ? 1 : 2)) % 3); }, { passive: true });
 function pick(slot) {
   if (loadout[slot] === weapon) return;
@@ -138,7 +161,7 @@ function pick(slot) {
 
 // ---------- weapons to carry: chosen in the menu, taken along at the next spawn ----------
 const slots = [0, 1, 2].map((i) => $(`slot${i}`));
-slots.forEach((el, slot) => WEAPONS.forEach((w, i) => { if (!w.range === slot < 2) el.add(new Option(w.name.replace(/\B\w+/g, (s) => s.toLowerCase()), i)); }));
+slots.forEach((el, slot) => WEAPONS.forEach((w, i) => { if (!w.scope && !w.range === slot < 2) el.add(new Option(w.name.replace(/\B\w+/g, (s) => s.toLowerCase()), i)); }));
 let chosen = LOADOUT;
 try { const saved = JSON.parse(localStorage.getItem('loadout')); if (validLoadout(saved)) chosen = saved; } catch { /* keep the default */ }
 slots.forEach((el, slot) => {
@@ -149,26 +172,43 @@ slots.forEach((el, slot) => {
     chosen = next;
     slots.forEach((s, i) => { s.value = chosen[i]; });
     localStorage.setItem('loadout', JSON.stringify(chosen));
-    send({ t: 'loadout', w: chosen });
+    sendLoadout();
   };
 });
+// the rifle for the sniping mode
+OPEN.snipe.rifles.forEach((i) => $('rifle').add(new Option(WEAPONS[i].name.replace(/\B\w+/g, (s) => s.toLowerCase()), i)));
+$('rifle').value = localStorage.getItem('rifle') ?? 7;
+if (!$('rifle').value) $('rifle').value = 7;
+$('rifle').onchange = () => { localStorage.setItem('rifle', $('rifle').value); slotNote(); sendLoadout(); };
+const sendLoadout = () => send({ t: 'loadout', w: chosen, rifle: Number($('rifle').value) });
+const openGuns = () => (mode === 'snipe' ? [Number($('rifle').value), OPEN.snipe.guns[1]] : OPEN[code()].guns);
 function carry() {
   const slot = loadout.indexOf(weapon);
-  loadout = mode === 'anyone' ? LOADOUT : chosen;
+  loadout = isOpen() ? [...openGuns(), chosen[2]] : chosen;
   if (loadout[slot] === weapon) return;
   weapon = loadout[slot];
   hud.setWeapon(weapon);
 }
 function slotNote(theirs) {
-  slots.forEach((s) => { s.disabled = mode === 'anyone'; });
-  $('slotnote').textContent = mode === 'anyone' ? 'Everyone carries revolver, shotgun and karambit here.'
-    : theirs ? `Your opponent: ${theirs.map((i) => WEAPONS[i].name.toLowerCase()).join(', ')}.` : 'A change counts from your next spawn.';
+  $('slotnote').textContent = isOpen() ? `You carry ${openGuns().map((i) => WEAPONS[i].name.toLowerCase()).join(' and ')}. Once you play, a change counts from your next spawn.`
+    : theirs ? `Your opponent: ${theirs.map((i) => WEAPONS[i].name.toLowerCase()).join(', ')}.` : 'Once you play, a change counts from your next spawn.';
 }
 
 // ---------- network ----------
-let ws, mode = 'room'; // 'room': by link, 'anyone': a free-for-all with whoever is there, 'practice': the bot
+let ws, drawing = false, started = false, // started: pressed Play since joining
+   mode = 'room'; // 'room': by link, 'anyone' and 'snipe': a free-for-all with whoever is there, 'practice': the bot
+const isOpen = () => mode === 'anyone' || mode === 'snipe';
+const code = () => (mode === 'anyone' ? $('hits').value : mode === 'snipe' ? 'snipe' : room);
+$('hits').value = localStorage.getItem('hits') === 'one' ? 'one' : 'any';
+$('hits').onchange = () => { localStorage.setItem('hits', $('hits').value); setMode(mode); };
 const send = (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
 MAPS.forEach((m, i) => m.open || $('map').add(new Option(m.name, i)));
+$('coin').value = localStorage.getItem('coin') ?? 'on';
+$('coin').onchange = () => { localStorage.setItem('coin', $('coin').value); send({ t: 'coins', on: $('coin').value === 'on' }); };
+function setLocked(on) {
+  $('map').disabled = $('coin').disabled = on;
+  $('mapnote').textContent = on ? 'Map and coin are locked until somebody has won this match.' : 'Choose map and coin now: they are locked once you have both pressed Play.';
+}
 $('map').onchange = () => send({ t: 'map', i: Number($('map').value) });
 // c: the moment this state belongs to, so the other side can replay it evenly
 function sendState() {
@@ -177,14 +217,14 @@ function sendState() {
 }
 // for moves the server checks against where we are right now
 const act = (m) => { sendState(); send(m); };
-const showStatus = () => hud.status(mode === 'practice' ? 'Practice match against the bot' : myId === null ? 'Connecting...'
-  : mode === 'anyone' ? (players > 1 ? `${players} of 5 players are in` : 'Only you are in. Warm up until someone joins.')
+const showStatus = () => hud.status(mode === 'practice' ? 'Practice match against the bot' : myId === null ? 'Connecting...' : drawing ? 'Connected. Loading the map...'
+  : isOpen() ? (players > 1 ? `${players} of 5 players are in` : 'Only you are in. Warm up until someone joins.')
     : players > 1 ? '2 of 2 players are in' : '1 of 2 players is in. Send the link to your opponent.');
 
 // ---------- opponents ----------
 const COLOURS = [0xff4a3d, 0x3da2ff, 0xffd02e, 0x3fe070, 0xd66bff]; // by id, in the free-for-all
-const colour = (id) => (mode === 'anyone' ? COLOURS[id] : undefined);
-const who = (id) => ({ name: id === myId ? 'You' : mode === 'anyone' ? `Player ${id + 1}` : 'Foe', colour: colour(id) ?? (id === myId ? 0xff9c38 : 0xff3d2a) });
+const colour = (id) => (isOpen() ? COLOURS[id] : undefined);
+const who = (id) => ({ name: id === myId ? 'You' : isOpen() ? `Player ${id + 1}` : 'Foe', colour: colour(id) ?? (id === myId ? 0xff9c38 : 0xff3d2a) });
 function foeOf(id) {
   if (!foes.has(id)) foes.set(id, { id, snaps: createSnapshots(), body: view.enter(colour(id)), dead: false, hook: null, pose: null });
   return foes.get(id);
@@ -218,20 +258,29 @@ const flat = (a, b) => { const x = b.x - a.x, z = b.z - a.z, n = Math.hypot(x, z
 const on = {
   hello(m) {
     myId = m.id;
+    setLocked(false);
+    if (playing()) send({ t: 'ready' });
     if (m.kept) foes.forEach((f) => f.snaps.reset()); // another line has another delay
-    else dropAll();
-    send({ t: 'loadout', w: chosen });
+    else { dropAll(); started = playing(); }
+    sendLoadout();
   },
-  loadout(m) { slotNote(m.w); },
+  loadout(m) { if (!isOpen()) slotNote(m.w); },
   map(m) {
     mapId = m.i;
     setMap(m.i);
-    view.setMap(MAPS[m.i]);
-    if (mode !== 'anyone') $('map').value = m.i;
+    drawing = true;
+    view.setMap(MAPS[m.i]).then(() => { if (mapId === m.i) { drawing = false; showStatus(); } });
+    if (!isOpen()) $('map').value = m.i;
+  },
+  lock(m) { setLocked(m.on); },
+  coins(m) {
+    coinsOn = m.on;
+    hud.coins(m.on);
+    if (!isOpen()) $('coin').value = m.on ? 'on' : 'off';
   },
   players(m) {
     players = m.n;
-    if (players < 2) slotNote();
+    if (players < 2) { slotNote(); if (!isOpen()) send({ t: 'coins', on: $('coin').value === 'on' }); } // the first one in decides
     showStatus();
   },
   gone(m) { drop(m.id); },
@@ -239,7 +288,7 @@ const on = {
     const ids = Object.keys(m.s).map(Number);
     ids.forEach((id) => id !== myId && foeOf(id));
     hud.setScore(m.s[myId] ?? 0, m.s[ids.find((id) => id !== myId)] ?? 0);
-    hud.setBoard(mode === 'anyone' && ids.map((id) => ({ ...who(id), score: m.s[id], mine: id === myId })).sort((a, b) => b.score - a.score));
+    hud.setBoard(isOpen() && ids.map((id) => ({ ...who(id), score: m.s[id], mine: id === myId })).sort((a, b) => b.score - a.score));
   },
   spawn(m) {
     if (m.id !== myId) { const f = foeOf(m.id); f.dead = false; f.hook = null; f.snaps.clear(); return; }
@@ -297,8 +346,8 @@ const on = {
       return;
     }
     // only the server knows if a hit counted, so the marker waits for it
-    const { double, knife } = m.how ? { double: m.how === 'coin' } : aimed, heavy = double || knife;
-    lastHit = { double, knife, how: m.how };
+    const { double, knife, w, trick } = m.how ? { double: m.how === 'coin' } : aimed, heavy = double || knife;
+    lastHit = { double, knife, w, trick, how: m.how };
     hud.hit(double);
     hud.flow({ coin: 'ricochet', punch: 'punch', wave: 'slam' }[m.how] ?? 'hit');
     body.hit(ahead()[0], ahead()[2], heavy || m.how === 'wave' ? 1.6 : 1);
@@ -327,8 +376,8 @@ const on = {
     coins = coins.filter((c) => c.i !== nextCoin - 1 || c.id !== myId);
   },
   die(m) {
-    const f = foes.get(m.id), by = foes.get(m.by), { double, knife, how } = m.by === myId ? lastHit : {};
-    const gun = { coin: 'ricochet', punch: 'fist', wave: 'slam' }[how] ?? (knife ? 'karambit' : double ? 'headshot' : WEAPONS[weapon].name.toLowerCase());
+    const f = foes.get(m.id), by = foes.get(m.by), { double, knife, w = weapon, trick, how } = m.by === myId ? lastHit : {};
+    const gun = { coin: 'ricochet', punch: 'fist', wave: 'slam' }[how] ?? ({ quickscope: 'quickscope', noscope: 'no scope' }[trick] ?? (double && !knife ? 'headshot' : WEAPONS[w].name.toLowerCase()));
     hud.feed(who(m.by), who(m.id), m.by === myId && gun);
     if (!f) {
       dead = true;
@@ -350,18 +399,20 @@ const on = {
     hud.flow('kill');
     if (!me.ground) hud.flow('airborne');
     if (double && how !== 'coin') hud.flow(knife ? 'backstab' : 'headshot');
+    if (trick) hud.flow(trick);
     hud.message('KILL', 800);
     sfx.play('kill');
   },
   win(m) {
     const mine = m.id === myId;
     over = true;
-    hud.message(mine ? 'YOU WIN' : mode === 'anyone' ? `${who(m.id).name} WINS`.toUpperCase() : 'YOU LOSE', 3800);
+    hud.message(mine ? 'YOU WIN' : isOpen() ? `${who(m.id).name} WINS`.toUpperCase() : 'YOU LOSE', 3800);
     if (mine) sfx.play('win');
   },
 };
 function setMode(next) {
   mode = next;
+  setMoves(mode === 'snipe');
   for (const el of document.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
   leave();
   slotNote();
@@ -383,9 +434,10 @@ function leave() {
 // spare: a second line beside the one in use. It only takes over if it leads to our seat, or to other players.
 function connect(spare = false) {
   const mine = mode === 'practice' ? practiceLink({ level: () => $('level').value, active: playing, map: Number($('map').value) })
-    : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${mode === 'anyone' ? 'any' : room}&key=${key}`);
+    : new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws?room=${code()}&key=${key}`);
   if (!spare) ws = mine;
   let early = [], kept = false;
+  const patience = setTimeout(() => { if (early) mine.close(); }, 7000); // a line that stays silent: try another
   const hear = (m) => on[m.t]?.(m);
   mine.onmessage = (e) => {
     const m = JSON.parse(e.data);
@@ -404,6 +456,7 @@ function connect(spare = false) {
     plan();
   };
   mine.onclose = (e) => {
+    clearTimeout(patience);
     if (mine !== ws) return;
     if (e.code === 4001 && myId === null) return hud.status('This room is full. Remove ?room=... from the address for a new one.');
     hud.status('Connection lost. Reconnecting...');
@@ -418,12 +471,13 @@ function plan() {
   clearTimeout(changing);
   if (mode === 'practice') return;
   const since = performance.now();
+  let soon = 1; // right at the start look twice quickly: the friend may have just opened the link
   const check = () => {
     const age = performance.now() - since;
-    if (ws && (age > 240000 || (players < 2 && age > 8000))) connect(true);
-    changing = setTimeout(check, 8000 + Math.random() * 4000);
+    if (ws && (age > 240000 || (players < 2 && age > 2000))) connect(true);
+    changing = setTimeout(check, soon-- > 0 ? 4000 : 8000 + Math.random() * 4000);
   };
-  changing = setTimeout(check, 8000);
+  changing = setTimeout(check, 2500 + Math.random() * 1000);
 }
 // some browsers remember the choice when the page is loaded again
 document.querySelector('[name=mode][value=room]').checked = true;
@@ -451,14 +505,14 @@ function swing(eye, d, range) {
 // Returns false while the weapon is not ready. frame: ms since the last one
 function fire(now, eye, frame, weapon) {
   if (now < ready[weapon]) return false;
-  const w = WEAPONS[weapon], empty = !!w.reload && ++fired % 2 === 0;
+  const w = WEAPONS[weapon], loose = w.scope ? Math.max(0, 1 - ads / SHARP) : 1, empty = !!w.reload && ++fired % 2 === 0;
   ready[weapon] = rearm(ready[weapon], now, empty ? w.reload : w.cd, frame);
   const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
   if (w.range) {
     const { on, hits } = swing(eye, [-sy * cp, sp, -cy * cp], w.range);
     view.slash(hits === 2);
     sfx.play('slash');
-    if (hits) aimed = { double: hits === 2, knife: true };
+    if (hits) aimed = { double: hits === 2, knife: true, w: weapon };
     send({ t: 'shoot', w: weapon, hits, ends: [], on: on?.id });
     return true;
   }
@@ -479,7 +533,7 @@ function fire(now, eye, frame, weapon) {
   const struck = new Map(); // opponent -> hits
   let head = false;
   for (let i = 0; i < (w.pellets ?? 1); i++) {
-    const [u, v] = scatter(w);
+    const [u, v] = scatter(w).map((s) => s * loose);
     let d = [-sy * cp + cy * u + sy * sp * v, sp + cp * v, -cy * cp - sy * u + cy * sp * v];
     const n = Math.hypot(...d);
     d = d.map((c) => c / n);
@@ -493,16 +547,17 @@ function fire(now, eye, frame, weapon) {
   view.shot(null, ends, null, weapon, empty);
   const [x, y, z] = ends[0];
   sfx.play('impact', { x, y, z, delay: 0.02 });
-  shake(w.pellets ? 0.25 : w.cd < 0.2 ? 0.05 : 0.1);
+  shake(w.pellets || w.scope ? 0.25 : w.cd < 0.2 ? 0.05 : 0.1);
+  if (w.scope) { if (!calm.matches) view.kick(); snipedAt = now; }
   sfx.play('shot' + weapon);
-  if (hits) aimed = { double: head, knife: false };
+  if (hits) aimed = { double: head, knife: false, w: weapon, trick: w.scope && (ads < 0.3 ? 'noscope' : now - raisedAt < 450 ? 'quickscope' : undefined) };
   send({ t: 'shoot', w: weapon, hits, ends, on: on?.id, ...(empty && { empty }) });
   return true;
 }
 
 const coinNow = (c, now) => coinAt(c, Math.max(0, now - c.born) / 1000);
 function toss(now, eye) {
-  if (!WEAPONS[weapon].coins || !takeCoin(purse, now)) return;
+  if (!coinsOn || !WEAPONS[weapon].coins || !takeCoin(purse, now)) return;
   const n = (v) => +v.toFixed(3), cp = Math.cos(pitch);
   const d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
   const c = {
@@ -536,7 +591,7 @@ function aimHook() {
   if (dist > M.HOOK_RANGE || dist < M.HOOK_NEAR) return {};
   return on ? { at: chest(on.pose), on } : { at: eye.map((e, i) => e + d[i] * dist) };
 }
-const canHook = () => mode !== 'anyone'; // the free-for-all is played without it
+const canHook = () => !isOpen(); // the free-for-all is played without it
 const hookPoint = () => aimHook().at;
 
 // ---------- loop ----------
@@ -555,7 +610,7 @@ function frame(now) {
     prev = { ...me };
     if (dead) { camera.step(me, [], { strafe: 0, yaw, fall: 0, climbed: 0 }, DT); continue; }
     const fall = -me.vy;
-    const events = step(me, { f, r, yaw, ...pressed, jump: pressed.jump || (keys.has('Space') && me.ground), slideHeld: keys.has('KeyC'), hook: pressed.hook && canHook() && hookPoint(), hookHeld: keys.has('KeyE') }, DT);
+    const events = step(me, { f, r, yaw, ...pressed, jump: pressed.jump || (keys.has('Space') && me.ground), slideHeld: keys.has('KeyC'), hook: pressed.hook && canHook() && hookPoint(), hookHeld: keys.has('KeyE'), slow: 1 - 0.45 * ads }, DT);
     if (hooked && me.hook) me.hook = chest(hooked.pose) ?? me.hook;
     pressed = { jump: false, dash: false, slide: false, hook: false };
     camera.step(me, events, { strafe: r, yaw, fall, climbed: me.y - prev.y }, DT);
@@ -596,6 +651,19 @@ function frame(now) {
   coins = coins.filter((c) => now - c.born < c.life * 1000);
   view.fx.coins(coins.map((c) => coinNow(c, now)));
 
+  if (WEAPONS[weapon].scope) lens = WEAPONS[weapon];
+  const since = (now - snipedAt) / 1000;
+  const raise = aiming && WEAPONS[weapon].scope && playing() && !dead && !over && me.dash <= 0 && (since < lens.bolt[0] || since > lens.bolt[1]);
+  if (raise && !ads) { raisedAt = now; sfx.play('scope'); }
+  ads = Math.min(1, Math.max(0, ads + (raise ? dt / lens.raise : -dt / LOWER)));
+  const scoped = eased(ads);
+  { // the dark edge of the scope trails behind the view
+    const trail = (v) => Math.max(-4, Math.min(4, v / Math.max(dt, 0.002) * 2.2)), soft = 1 - Math.exp(-12 * dt);
+    trailX += (trail(yaw - lookX) - trailX) * soft; trailY += (trail(pitch - lookY) - trailY) * soft;
+    lookX = yaw; lookY = pitch;
+    hud.scope(scoped, trailX, trailY);
+  }
+
   const speed = Math.hypot(me.vx, me.vz);
   hud.setStamina(me.stamina);
   hud.setSpeed(speed);
@@ -608,13 +676,14 @@ function frame(now) {
   }
   view.fx.wind(eye[0], eye[1], eye[2], me.vx, me.vy, me.vz, dt);
   if (me.sliding) view.fx.slide(mix('x'), mix('y'), mix('z'), me.vx, me.vz, dt, !me.ground);
-  const cam = { active: playing(), x: eye[0], y: eye[1], z: eye[2], yaw, pitch, roll, speed, weapon, ground: me.ground, slide: me.sliding, dash: me.dash > 0, vx: me.vx, vy: me.vy, vz: me.vz };
+  const cam = { active: playing(), x: eye[0], y: eye[1], z: eye[2], yaw, pitch, roll: roll * (1 - 0.85 * scoped), ads: scoped, zoom: zoomNow(), speed, weapon, ground: me.ground, slide: me.sliding, dash: me.dash > 0, vx: me.vx, vy: me.vy, vz: me.vz };
   sfx.update(cam, dt);
   sfx.foe(near?.pose, dt, near);
   // Nobody sees more than about 150 frames a second, and the menu needs only a few: the graphics card may rest.
+  // Weak ones also rest in the game: at most 75, a whole share of what the screen can show.
   drawn += dt;
   // a parry shows one bright frame, then holds it for a moment. Only the picture stops: the game runs on
-  if (drawn > (playing() ? 1 / 150 : 1 / 20) && (now - frozen < 17 || now - frozen > 97)) { view.render(cam, near?.body, drawn); drawn = 0; }
+  if (drawn > (!playing() ? 1 / 20 : view.low ? 1 / 75 : 1 / 150) && (now - frozen < 17 || now - frozen > 97)) { view.render(cam, near?.body, drawn); drawn = 0; }
 
   if (now - sentAt > 1000 / 60 - 2 && !dead) {
     sentAt = Math.max(sentAt + 1000 / 60, now - 1000 / 60); // 60 a second on average at any refresh rate

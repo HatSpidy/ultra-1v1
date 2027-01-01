@@ -1,15 +1,16 @@
-import { HP, WEAPONS, LOADOUT, validLoadout, PUNCH, WAVE, COIN, WIN_SCORE, MAPS, spawnsOf, clear, coinLife, onFloor, takeCoin } from './shared.js';
+import { HP, WEAPONS, LOADOUT, OPEN, validLoadout, PUNCH, WAVE, COIN, WIN_SCORE, MAPS, spawnsOf, clear, coinLife, onFloor, takeCoin } from './shared.js';
 
 // The rules of a match: who is hit, who dies, who wins. Runs in the server for online matches
 // and in the browser for practice against the bot.
-// "play with anyone" puts everybody in a free-for-all on the big map, which people enter and leave while it runs
+// Every kind of room in OPEN puts strangers in a free-for-all on the big map, which people enter and leave while it runs
 export const PUBLIC = { seats: 5, win: 15, map: MAPS[4] ? 4 : 0 };
 const SEATS = 2;
 const AWAY_MS = 3000; // how long a seat is kept for someone who was cut off
 const RESPAWN_MS = 1500, REMATCH_MS = 4000;
 const STATE_LEN = 9; // x, y, z, yaw, pitch, height, dashing, sliding, weapon
 
-export function createRooms() {
+// free: practice, where the map may be changed at any time
+export function createRooms({ free = false } = {}) {
   const rooms = new Map(); // code -> players, with the state of the match on the array
   const send = (p, msg) => p.send(msg);
   const all = (room, msg) => room.forEach((p) => send(p, msg));
@@ -49,6 +50,13 @@ export function createRooms() {
     room.forEach((p) => spawn(room, p, p.id));
   }
 
+  // Map and coins are settled before a 1v1 begins: from when both pressed Play, or the first hit, until somebody has won.
+  function lock(room, on) {
+    if (free || room.public || room.locked === on) return;
+    room.locked = on;
+    all(room, { t: 'lock', on });
+  }
+
   const vec = (e) => Array.isArray(e) && e.length === 3 && e.every(Number.isFinite);
   const distance = (a, b) => Math.hypot(...[0, 1, 2].map((i) => a[i] - b[i]));
   // allow 100 ms of network jitter without allowing a faster average rate
@@ -85,8 +93,9 @@ export function createRooms() {
       foe.hp = HP;
       return all(room, { t: 'parry', id: foe.id, by: p.id });
     }
-    if (bounced) damage(room, p, foe, COIN.base + COIN.step * used.length, 'coin');
-    else damage(room, p, foe, hits * w.dmg);
+    const { oneShot } = OPEN[room.public] ?? {};
+    if (bounced) damage(room, p, foe, oneShot ? HP : COIN.dmg, 'coin');
+    else damage(room, p, foe, oneShot ? HP : hits * w.dmg);
   }
 
   const canHit = (p, foe) => foe && !foe.dead && foe.state && p.state && !foe.state[6]; // [6]: a dash cannot be hit
@@ -120,7 +129,7 @@ export function createRooms() {
     if (p.dead || room.over || !WEAPONS[p.state?.[8]]?.coins || !Number.isInteger(m.i) || !vec(m.p) || !vec(m.v)) return;
     if (distance(m.p, p.state) > 5 || Math.hypot(...m.v) > 120) return;
     const now = Date.now();
-    if (!takeCoin(p.coins, now, 100)) return send(p, { t: 'nocoin' });
+    if (!room.coins || !takeCoin(p.coins, now, 100)) return send(p, { t: 'nocoin' });
     for (const [i, end] of p.air) if (now >= end) p.air.delete(i);
     p.air.set(m.i, now + coinLife(m, MAPS[room.mapId].boxes) * 1000 + 150); // 150 ms of network jitter
     others(room, p, { t: 'coin', id: p.id, i: m.i, p: m.p, v: m.v });
@@ -129,6 +138,7 @@ export function createRooms() {
   // how: what hit, when it was not a plain shot or slash
   function damage(room, p, foe, dmg, how) {
     const dist = distance(foe.state, p.state);
+    lock(room, true);
     foe.hp = Math.max(0, foe.hp - dmg);
     // close-range hits heal, so attacking is the way to survive
     if (dist < 9) p.hp = Math.min(HP, p.hp + Math.round(dmg / 2));
@@ -141,6 +151,7 @@ export function createRooms() {
     score(room);
     if (p.score >= (room.public ? PUBLIC.win : WIN_SCORE)) {
       room.over = true;
+      lock(room, false);
       all(room, { t: 'win', id: p.id });
       room.timer = setTimeout(() => newMatch(room), REMATCH_MS);
     } else {
@@ -151,32 +162,34 @@ export function createRooms() {
   // Puts a player in a room. deliver(msg) takes the messages for them.
   // key: coming back with the same one takes the same seat again, in the middle of the match.
   // Returns { receive(msg), leave(cutOff) }, or null when the room is full.
-  // The code 'any' is the fullest free-for-all with a seat left.
+  // A code in OPEN is the fullest free-for-all of that kind with a seat left. room.public is its kind.
   let lobby = 0;
   function join(code, deliver, key) {
-    const open = code === 'any';
+    const open = Object.hasOwn(OPEN, code) && code;
     if (open) {
-      const all = [...rooms].filter(([, room]) => room.public).sort(([, a], [, b]) => b.length - a.length);
+      const all = [...rooms].filter(([, room]) => room.public === open).sort(([, a], [, b]) => b.length - a.length);
       const own = all.find(([, room]) => key && room.some((o) => o.key === key)), free = all.find((r) => r !== own && r[1].length < PUBLIC.seats);
       // nobody stays alone while there is company elsewhere
-      code = (own && (own[1].length > 1 || !(free?.[1].length > 1)) ? own : free)?.[0] ?? `any ${++lobby}`;
+      code = (own && (own[1].length > 1 || !(free?.[1].length > 1)) ? own : free)?.[0] ?? `${open} ${++lobby}`;
     }
-    const room = rooms.get(code) ?? Object.assign([], { public: open, mapId: open ? PUBLIC.map : 0 });
+    const room = rooms.get(code) ?? Object.assign([], { public: open, mapId: open ? PUBLIC.map : 0, coins: true, locked: false });
     const seat = key && room.find((o) => o.key === key);
     if (seat) {
       clearTimeout(seat.away);
       const missed = seat.missed.splice(0);
       seat.send = deliver;
-      for (const m of [{ t: 'hello', id: seat.id, kept: true }, { t: 'map', i: room.mapId }, { t: 'players', n: room.length }, ...missed]) send(seat, m);
+      for (const m of [{ t: 'hello', id: seat.id, kept: true }, { t: 'map', i: room.mapId }, { t: 'coins', on: room.coins }, { t: 'lock', on: room.locked }, { t: 'players', n: room.length }, ...missed]) send(seat, m);
       return hold(code, room, seat);
     }
     if (room.length >= (open ? PUBLIC.seats : SEATS)) return null;
     rooms.set(code, room);
 
-    const p = { send: deliver, key, missed: [], loadout: LOADOUT, wants: LOADOUT, id: [0, 1, 2, 3, 4].find((i) => !room.some((o) => o.id === i)), hp: HP, score: 0, dead: false, state: null, next: {}, parryUntil: 0, coins: { n: COIN.max, at: 0 }, air: new Map() };
+    const loadout = open ? [...OPEN[open].guns, LOADOUT[2]] : LOADOUT;
+    const p = { send: deliver, key, missed: [], loadout, wants: loadout, id: [0, 1, 2, 3, 4].find((i) => !room.some((o) => o.id === i)), hp: HP, score: 0, dead: false, state: null, next: {}, parryUntil: 0, coins: { n: COIN.max, at: 0 }, air: new Map() };
     room.push(p);
     send(p, { t: 'hello', id: p.id });
     send(p, { t: 'map', i: room.mapId });
+    send(p, { t: 'coins', on: room.coins });
     all(room, { t: 'players', n: room.length });
     for (const o of room) if (o !== p) send(p, { t: 'loadout', id: o.id, w: o.loadout });
     if (open) { score(room); spawn(room, p); } else newMatch(room);
@@ -195,10 +208,20 @@ export function createRooms() {
         else if (m?.t === 'punch') punch(room, p, m);
         else if (m?.t === 'slam') wave(room, p, m);
         else if (m?.t === 'coin') toss(room, p, m);
-        else if (m?.t === 'loadout' && !room.public && validLoadout(m.w)) { // strangers all carry the same
-          p.wants = m.w;
-          if (!p.state) arm(room, p);
-        } else if (m?.t === 'map' && !room.public && Number.isInteger(m.i) && m.i < 4 && MAPS[m.i] && m.i !== room.mapId) {
+        else if (m?.t === 'loadout' && validLoadout(m.w)) {
+          if (room.public) { // strangers only choose their knife, and the rifle when sniping
+            const { guns, rifles } = OPEN[room.public];
+            p.wants = [rifles?.includes(m.rifle) ? m.rifle : guns[0], guns[1], m.w[2]];
+          } else p.wants = m.w;
+          if (!p.state || !p.ready) arm(room, p); // right away as long as they are still in the menu
+        } else if (m?.t === 'ready' && !p.ready) {
+          p.ready = true;
+          if (!free && !room.public && room.length === SEATS && room.every((o) => o.ready)) { lock(room, true); newMatch(room); }
+        } else if (m?.t === 'coins' && !room.public && !room.locked && typeof m.on === 'boolean' && m.on !== room.coins) {
+          room.coins = m.on;
+          all(room, { t: 'coins', on: m.on });
+          newMatch(room);
+        } else if (m?.t === 'map' && !room.public && !room.locked && Number.isInteger(m.i) && m.i < 4 && MAPS[m.i] && m.i !== room.mapId) {
           room.mapId = m.i;
           all(room, { t: 'map', i: m.i });
           newMatch(room);
@@ -217,7 +240,7 @@ export function createRooms() {
       if (!room.length) { clearTimeout(room.timer); return rooms.delete(code); }
       all(room, { t: 'gone', id: p.id });
       all(room, { t: 'players', n: room.length });
-      if (room.public) score(room); else newMatch(room);
+      if (room.public) score(room); else { lock(room, false); newMatch(room); }
     }
   }
   return { join };

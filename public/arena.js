@@ -72,7 +72,7 @@ function picture(file, color, version = 1) {
 }
 // An arena's pictures take tens of megabytes on the graphics card, so they go when it goes.
 function dropPictures() {
-  for (const p of loaded.values()) p.then((t) => { t.dispose(); t.image.close(); }, () => {});
+  for (const p of loaded.values()) p.then((t) => { t.dispose(); t.image.close(); }, () => {}); // closing twice does no harm
   loaded.clear();
 }
 const dot = (r, g, b) => {
@@ -264,7 +264,7 @@ function buildBarrier(scene, half, own) {
 }
 
 // Returns { group, scene, dispose, ready, capture }. It can be played on at once; `ready` settles when all pictures are in.
-export function buildArena(map, index, renderer, low, changed) {
+export function buildArena(map, index, renderer, low, studio, changed) {
   const scene = SCENES[map.name], parts = buildScenery(map), group = new THREE.Group(), trash = [], { half } = map;
   const own = (x) => { trash.push(x); return x; };
   let gone = false;
@@ -283,6 +283,7 @@ export function buildArena(map, index, renderer, low, changed) {
     }
     const m = materials[name] = own(surfaceMaterial(def, low));
     m.lightMap = noLight;
+    m.envMap = studio; // until the first capture, so the shader never has to change
     if (def.draw) { m.map = own(canvasTexture(256, drawHazard)); m.map.anisotropy = anisotropy; }
     if (def.tex) { // the average colour until the picture arrives
       const c = new THREE.Color().setRGB(...def.albedo.map((v, i) => v / def.tint[i])).convertLinearToSRGB();
@@ -311,6 +312,7 @@ export function buildArena(map, index, renderer, low, changed) {
       const t = await picture(`light${index}`, true, info.print);
       if (gone) return;
       t.channel = 1; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+      upload(t);
       for (const m of Object.values(materials)) if (m.lightMap) { m.lightMap = t; m.lightMapIntensity = info.scale; }
       shared.middle.value = info.middle;
       shared.baked.value = 1;
@@ -320,6 +322,7 @@ export function buildArena(map, index, renderer, low, changed) {
       const t = await picture(scene.sky.file, true);
       if (gone) return;
       t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+      upload(t);
       sky.uniforms.map.value = t; sky.uniforms.power.value = scene.sky.power;
       changed();
     }
@@ -331,11 +334,13 @@ export function buildArena(map, index, renderer, low, changed) {
     for (let i = 0; i < jobs.length; i++) {
       const [m, , kind] = jobs[i], t = await files[i];
       if (gone) return;
-      if (!t.anisotropyDone) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = anisotropy; t.anisotropyDone = true; renderer.initTexture(t); await frame(); if (gone) return; }
+      if (!t.anisotropyDone) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = anisotropy; t.anisotropyDone = true; upload(t); await frame(); if (gone) return; }
       if (kind === 'd') m.map = t; else if (kind === 'n') m.normalMap = t; else m.roughnessMap = m.metalnessMap = t;
     }
     changed();
   }
+  // The graphics card has its own copy now: the one in normal memory can go.
+  function upload(t) { renderer.initTexture(t); t.image.close(); }
   const ready = load().catch((e) => console.warn('Some pictures of the arena are missing:', e.message));
 
   // What the surfaces reflect: walls, lamps and sky, seen from the middle.
@@ -372,7 +377,7 @@ export function buildArena(map, index, renderer, low, changed) {
     hidden.forEach((o) => { o.visible = true; });
     barrier.visible = true;
     pmrem.dispose();
-    for (const m of Object.values(materials)) if (m.isMeshStandardMaterial) { m.envMap = next.texture; m.needsUpdate = !env; }
+    for (const m of Object.values(materials)) if (m.isMeshStandardMaterial) m.envMap = next.texture;
     env?.dispose(); metal?.dispose();
     env = next; metal = shiny;
     return shiny.texture;

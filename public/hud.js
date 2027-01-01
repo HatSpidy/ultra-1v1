@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 const segments = [...$('stamina').querySelectorAll('i')];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-let lastStamina, lastSpeed, lastCoins, lastHook, messageTimer;
+let lastStamina, lastSpeed, lastCoins, lastHook, lastScope = 0, messageTimer;
 
 const flash = (el, peak, ms) =>
   el.animate([{ opacity: calm.matches ? peak * 0.4 : peak }, { opacity: 0 }], ms);
@@ -30,7 +30,7 @@ const RANKS = [
 const STEP = 100; // points per rank
 const FEATS = {
   hit: ['', 9], kill: ['KILL', 70], headshot: ['HEADSHOT', 45], ricochet: ['RICOCHET', 60], parry: ['PARRY', 65],
-  backstab: ['BACKSTAB', 60], airborne: ['AIRBORNE', 35], slam: ['SHOCKWAVE', 35], punch: ['PUNCH', 25], slide: ['SLIDING', 20], close: ['CLOSE CALL', 30],
+  backstab: ['BACKSTAB', 60], airborne: ['AIRBORNE', 35], slam: ['SHOCKWAVE', 35], punch: ['PUNCH', 25], slide: ['SLIDING', 20], quickscope: ['QUICKSCOPE', 50], noscope: ['NO SCOPE', 60], close: ['CLOSE CALL', 30],
 };
 let points = 0, rank = -1, running = false, lastTick = 0, onRank = null;
 const recent = [];
@@ -63,7 +63,36 @@ function line(list, el, most, ms) {
   el.animate([{ opacity: 0 }, { opacity: 1, offset: 0.04 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }], ms).onfinish = () => el.remove();
 }
 
-const show = { sens: (v) => (+v).toFixed(2), fov: (v) => `${v}\u00b0`, vol: (v) => `${Math.round(v * 100)}%` };
+const show = { sens: (v) => (+v).toFixed(2), scopesens: (v) => (+v).toFixed(2), fov: (v) => `${v}\u00b0`, crosssize: (v) => (+v).toFixed(1), vol: (v) => `${Math.round(v * 100)}%` };
+// ---------- crosshair: lines and solid parts, drawn on a dark copy so it shows on any wall ----------
+const SHAPES = {
+  Dot: ['', 'M-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0'],
+  Cross: ['M-11 0H-4M4 0H11M0-11V-4M0 4V11'],
+  'Cross and dot': ['M-12 0H-5M5 0H12M0-12V-5M0 5V12', 'M-1.3 0a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0'],
+  Plus: ['M-6 0H6M0-6V6'],
+  'T shape': ['M-11 0H-4M4 0H11M0 4V11'],
+  Circle: ['M-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0'],
+  'Circle and dot': ['M-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0', 'M-1.6 0a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0'],
+  Brackets: ['M-5-9H-9V9H-5M5-9H9V9H5', 'M-1.3 0a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0'],
+  Chevron: ['M-8 8L0 0L8 8'],
+};
+const COLOURS = { White: '#ffffff', Green: '#3dff6e', Cyan: '#45e8ff', Yellow: '#ffe83d', Pink: '#ff5fe0', Red: '#ff3b30' };
+function drawCrosshair() {
+  const [lines, solid = ''] = SHAPES[$('crossshape').value], size = 40 * $('crosssize').value;
+  for (const svg of document.querySelectorAll('#crosshair svg, #preview svg')) {
+    svg.setAttribute('width', size); svg.setAttribute('height', size);
+    svg.style.color = COLOURS[$('crosscolour').value];
+    svg.innerHTML = `<g stroke="#000" stroke-width="4" stroke-linecap="square" opacity=".7"><path d="${lines}"/><path d="${solid}" stroke-width="2"/></g><path d="${lines}"/><path d="${solid}" fill="currentColor" stroke="none"/>`;
+  }
+}
+for (const [id, names] of [['crossshape', SHAPES], ['crosscolour', COLOURS], ['crosssize']]) {
+  const el = $(id), saved = localStorage.getItem(id);
+  if (names) for (const name in names) el.add(new Option(name));
+  if (saved && (!names || saved in names)) el.value = saved;
+  el.addEventListener('input', () => { localStorage.setItem(id, el.value); drawCrosshair(); });
+}
+drawCrosshair();
+
 const showSetting = (id) => { document.querySelector(`output[for=${id}]`).textContent = show[id]($(id).value); };
 for (const id in show) $(id).addEventListener('input', () => showSetting(id));
 
@@ -104,6 +133,16 @@ export const hud = {
   setWeapon(index) {
     $('weapon').textContent = WEAPONS[index].name;
     $('coins').style.visibility = WEAPONS[index].coins ? '' : 'hidden';
+    $('crosshair').hidden = !!WEAPONS[index].scope; // aim through the scope, or guess
+  },
+  // k: 0 at the hip, 1 with the eye at the scope. x and y: how far its dark edge trails behind the view, in % of the screen height
+  scope(k, x, y) {
+    const on = Math.min(1, Math.max(0, (k - 0.55) / 0.35));
+    if (!on && !lastScope) return;
+    lastScope = on;
+    $('scope').style.opacity = on;
+    $('scope').style.transform = `scale(${1 + 0.5 * (1 - k)})`;
+    $('scopeedge').style.transform = `translate(${x.toFixed(2)}vh, ${y.toFixed(2)}vh)`;
   },
   setSpeed(mps) {
     const v = Math.round(mps);
@@ -111,6 +150,7 @@ export const hud = {
     lastSpeed = v;
     $('speed').textContent = `${v} m/s`;
   },
+  coins(on) { $('coins').hidden = !on; },
   setCoins(n) {
     if (n === lastCoins) return;
     lastCoins = n;
@@ -175,7 +215,7 @@ export const hud = {
     $('hud').hidden = show;
     if (playLabel) $('play').textContent = playLabel;
     if (!show) return;
-    ['sens', 'fov', 'vol'].forEach(showSetting);
+    Object.keys(show).forEach(showSetting);
     $('play').focus({ preventScroll: true }); // Enter goes on playing
   },
   // the crosshair opens up where the hook would hold

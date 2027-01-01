@@ -1,7 +1,7 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BOXES, COIN, M, MAPS, PUNCH, SPAWNS, clear, coinAt, coinLife, newPlayer, onFloor, refill, ricochet, rearm, setMap, shootRay, shove, slash, spawnsOf, step, takeCoin,
+  BOXES, COIN, M, MAPS, PUNCH, SPAWNS, WEAPONS, clear, coinAt, coinLife, newPlayer, onFloor, refill, ricochet, rearm, setMap, shootRay, shove, slash, spawnsOf, step, takeCoin,
 } from '../public/shared.js';
 
 const DT = 1 / 120;
@@ -376,6 +376,12 @@ test('a punch reaches 2.8 m', () => {
   assert.equal(slash([0, 1.6, 29], [0, 0, -1], 0, foe(26.1), PUNCH.range), 0);
 });
 
+test('a scythe reaches further than daggers', () => {
+  const [scythe, daggers] = [8, 9].map((w) => WEAPONS[w].range), foe = (d) => ({ x: 0, y: 0, z: 29 - d, h: 1.8, yaw: Math.PI });
+  const hits = (d, range) => slash([0, 1.6, 29], [0, 0, -1], 0, foe(d), range);
+  assert.deepEqual([hits(3, daggers), hits(3.3, daggers), hits(3.3, scythe), hits(4.3, scythe), hits(4.6, scythe)], [1, 0, 1, 1, 0]);
+});
+
 test('a coin flies in an arc, carries the thrower\'s movement, and dies on the first box', () => {
   const c = { p: [-5, 1.6, 20], v: [3, COIN.up, -COIN.speed] };
   const life = coinLife(c);
@@ -386,14 +392,14 @@ test('a coin flies in an arc, carries the thrower\'s movement, and dies on the f
   assert.equal(coinLife({ p: [0, 1, 0], v: [0, 0, 0] }), 0, 'thrown inside a box');
 });
 
-test('four coins are stored and one comes back every 2.5 s', () => {
+test('one coin is carried and comes back after 2.5 s', () => {
   const purse = { n: COIN.max, at: 0 };
-  for (let i = 0; i < 4; i++) assert.ok(takeCoin(purse, 100000));
+  assert.ok(takeCoin(purse, 100000));
   assert.ok(!takeCoin(purse, 102400));
   assert.ok(takeCoin(purse, 102400, 100), 'jitter');
-  assert.ok(!takeCoin(purse, 104900));
-  assert.equal(refill(purse, 105000), 1, 'the early one did not shift the schedule');
-  assert.equal(refill(purse, 200000), 4);
+  assert.ok(!takeCoin(purse, 104800));
+  assert.equal(refill(purse, 105000), 1);
+  assert.equal(refill(purse, 200000), 1);
 });
 
 test('a ricochet needs a hit coin, chains nearest first, and needs a clear line to the target', () => {
