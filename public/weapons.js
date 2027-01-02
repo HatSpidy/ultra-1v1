@@ -301,8 +301,12 @@ export function buildWeapons(parent, envMap, withHands) {
     screw(0.0045, 0.0265, -0.108, -0.135, 0.2, M.brass);
     if (withHands) {
       parts.grip = {
-        at: [0.058, -0.065, 0.096], turn: [-0.294, 0.312, 0.014], wrist: [0.3, 0.2, -0.05],
-        curls: { thumb: [1.05, 1.05, 1.05], index: [-0.012, 0.163, 0.352], middle: [0.632, 0.72, 0.991], ring: [0.551, 0.702, 0.643], pinky: [0.344, 0.545, 0.224] },
+        at: [0.044, -0.066, 0.1], turn: [-0.284, -0.141, 0.255], wrist: [0.3, 0.2, -0.05],
+        curls: { thumb: [0.823, 1.054, 1.063], index: [0.306, 0.049, 0.05], middle: [0.867, 0.711, 0.778], ring: [0.846, 0.601, 0.689], pinky: [0.774, 0.351, 0.63] },
+      };
+      parts.support = { // the left hand closes over the right one
+        cup: true, elbow: [-0.06, -0.56, -0.36], at: [-0.046, -0.085, 0.049], turn: [-0.699, -0.141, 0.155], wrist: [0, 0, 0],
+        curls: { thumb: [-0.106, 0.611, 1.047], index: [0.426, 0.784, 0.053], middle: [0.973, 0.617, 0.05], ring: [0.944, 0.545, 0.261], pinky: [0.756, 0.595, 0.301] },
       };
     }
   });
@@ -372,8 +376,8 @@ export function buildWeapons(parent, envMap, withHands) {
     add(slab([[-0.14, 0.104], [-0.196, 0.106, -0.219, 0.062], [-0.212, 0.052], [-0.19, 0.092, -0.14, 0.094]], 0.016, 0.002), M.park); // tang over the wrist
     if (withHands) {
       parts.grip = {
-        at: [0.061, -0.038, 0.192], turn: [-0.286, 0.389, 0.085], wrist: [0.4, 0.25, -0.05],
-        curls: { thumb: [1.05, 1.05, 1.05], index: [-0.023, 0.107, 0.093], middle: [0.631, 0.777, 0.492], ring: [0.602, 0.653, 0.611], pinky: [0.467, 0.449, 0.363] },
+        at: [0.046, -0.044, 0.196], turn: [-0.189, -0.099, 0.212], wrist: [0.4, 0.25, -0.05],
+        curls: { thumb: [0.994, 1.062, 1.071], index: [0.27, 0.043, 0.048], middle: [0.954, 0.713, 0.625], ring: [0.935, 0.647, 0.475], pinky: [0.873, 0.477, 0.455] },
       };
       parts.support = { // the left hand under the pump, elbow out to the left. Relative to the pump
         on: pump, at: [-0.014, -0.014, -0.388], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],

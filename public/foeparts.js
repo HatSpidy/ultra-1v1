@@ -1,3 +1,4 @@
+import { lighter } from './lighter.js';
 import * as THREE from './three.module.js';
 import { limb, ellipsoid, blend, sculpt, rig } from './sculpt.js';
 
@@ -538,7 +539,7 @@ export function mergeParts(group, moving = []) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    const one = new THREE.Mesh(geo, material);
+    const one = new THREE.Mesh(lighter(geo), material);
     one.castShadow = one.receiveShadow = true;
     group.add(one);
   }

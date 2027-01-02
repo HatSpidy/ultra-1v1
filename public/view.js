@@ -67,6 +67,7 @@ export function createView(canvas) {
   maskCamera.layers.set(1);
   shared.foeMask.value = mask.texture;
   const toMask = new THREE.Matrix4().makeTranslation(0.5, 0.5, 0.5).scale(new THREE.Vector3(0.5, 0.5, 0.5));
+  let maskTurn = 0;
   function drawMask(body) {
     const foe = body?.pose, on = !!foe && body.root.visible;
     shared.foeAt.value.w = on ? 1 : 0;
@@ -80,11 +81,14 @@ export function createView(canvas) {
     shared.foeMatrix.value.multiplyMatrices(toMask, maskCamera.projectionMatrix).multiply(maskCamera.matrixWorldInverse);
     const others = bodies.filter((b) => b !== body && b.root.visible);
     others.forEach((b) => { b.root.visible = false; });
+    const { level } = body;
+    body.detail(2); // only an outline
     scene.overrideMaterial = white;
     renderer.setRenderTarget(mask);
     renderer.clear();
     renderer.render(scene, maskCamera);
     scene.overrideMaterial = null;
+    body.detail(level);
     others.forEach((b) => { b.root.visible = true; });
   }
   // is the way from here to the sun clear? The visible walls are lower than the solid ones.
@@ -115,6 +119,7 @@ export function createView(canvas) {
   let maps = 0;
   async function enter(map) {
     if (arena) { scene.remove(arena.group); arena.dispose(); }
+    arms.light(low);
     arena = buildArena(map, MAPS.indexOf(map), renderer, low, studio, () => { stale = true; });
     scene.add(arena.group);
     // the shadow map covers the walls and nothing more
@@ -153,9 +158,9 @@ export function createView(canvas) {
   // in the free-for-all everybody has a colour, else the map decides
   const dress = (body) => body.setLook(body.colour === undefined ? look : { ...look, foe: body.colour, armour: body.colour });
 
-  // Auto: while the picture cannot keep up, draw fewer pixels, then simpler ones.
+  // Auto: while the picture cannot keep up, draw fewer pixels, then simpler ones. Low may still draw fewer.
   function adapt(ms) {
-    if (!auto || ms > 100) return;
+    if (!(auto || low) || ms > 100) return;
     frames++; spent += ms;
     if (spent < 1000) return;
     const typical = spent / frames;
@@ -163,6 +168,7 @@ export function createView(canvas) {
     slow = typical > 1000 / 56 ? slow + 1 : 0;
     if (slow < 2) return;
     slow = 0;
+    if (!auto) { if (scale > 0.6) { scale = Math.max(0.6, scale * 0.85); resize(); } return; }
     if (scale > 0.6) { scale = Math.max(0.6, scale * (typical > 30 ? 0.65 : 0.85)); resize(); }
     else if (!low) { low = true; scale = 1; resize(); enter(shown); }
     else if (scale > 0.5) { scale = 0.5; resize(); }
@@ -240,6 +246,10 @@ export function createView(canvas) {
       for (const body of bodies) {
         const { pose } = body;
         if (pose) around.center.set(pose.x, pose.y + 0.9, pose.z);
+        if (pose) {
+          const d = Math.hypot(pose.x - cam.x, pose.y - cam.y, pose.z - cam.z) / zoom, edge = low ? [0, 9] : [auto ? 4 : 7, auto ? 14 : 22], was = body.level; // a little late on the way back, so it does not flicker
+          body.detail(d < edge[0] - (was > 0 ? 0.6 : 0) ? 0 : d < edge[1] - (was > 1 ? 1 : 0) ? 1 : 2);
+        }
         body.update(pose, dt, time, fx.spark, body === near || inPicture.intersectsSphere(around));
       }
       arms.update(cam, dt);
@@ -258,7 +268,7 @@ export function createView(canvas) {
       shared.eye.value.copy(camera.position);
       const tall = cam.slide ? 0.9 : 1.8, eyes = cam.slide ? 0.75 : 1.6;
       shared.mine.value.set(cam.x, cam.y - eyes, cam.z, tall);
-      drawMask(near);
+      if (!low || ++maskTurn % 2 || !near?.pose) drawMask(near);
       // the weapon stands in the same light as you do
       lit += ((inSun(cam.x, cam.y, cam.z) ? 1 : 0) - lit) * (1 - Math.exp(-9 * dt));
       gunSun.position.copy(shared.sunDir.value).applyQuaternion(turned.copy(camera.quaternion).invert());

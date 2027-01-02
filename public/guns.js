@@ -93,8 +93,8 @@ export function rifle(add, parts, screw, { handle, strap, HANDLES, slab, beam, t
 
   parts.spent = new THREE.Group().add(new THREE.Mesh(turned([[-0.018, 0], [-0.018, 0.0068], [-0.017, 0.0072, 1], [-0.013, 0.0066], [0.014, 0.0063], [0.020, 0.0045, 1]], 0, 0, 14), M.brass));
   parts.grip = {
-    at: [0.055, -0.078, 0.189], turn: [-0.275, 0.297, -0.026], wrist: [0.4, 0.25, -0.05],
-    curls: { thumb: [1.05, 1.05, 1.05], index: [0.075, 0.089, 0.325], middle: [0.444, 0.859, 0.714], ring: [0.527, 0.764, 0.564], pinky: [0.278, 0.678, 0.226] },
+    at: [0.041, -0.081, 0.189], turn: [-0.168, -0.17, 0.163], wrist: [0.4, 0.25, -0.05],
+    curls: { thumb: [0.861, 1.059, 1.065], index: [0.349, 0.046, 0.048], middle: [0.955, 0.756, 0.637], ring: [0.956, 0.667, 0.605], pinky: [0.865, 0.528, 0.521] },
   };
   parts.support = {
     on: parts.body, at: [-0.014, 0.012, -0.32], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],
@@ -174,8 +174,8 @@ export function sniper(add, parts, screw, { handle, strap, HANDLES, slab, beam, 
   parts.knob = [0.07 * Math.cos(BOLT_DOWN), -0.07 * Math.sin(BOLT_DOWN), 0.168]; // on the bolt
   parts.spent = new THREE.Group().add(new THREE.Mesh(turned([[-0.032, 0], [-0.032, 0.0082], [-0.031, 0.0086, 1], [-0.026, 0.0078], [0.02, 0.0074], [0.028, 0.005, 1], [0.036, 0.005]], 0, 0, 14), M.brass));
   parts.grip = {
-    at: [0.055, -0.078, 0.189], turn: [-0.275, 0.297, -0.026], wrist: [0.4, 0.25, -0.05],
-    curls: { thumb: [1.05, 1.05, 1.05], index: [0.075, 0.089, 0.325], middle: [0.444, 0.859, 0.714], ring: [0.527, 0.764, 0.564], pinky: [0.278, 0.678, 0.226] },
+    at: [0.041, -0.081, 0.189], turn: [-0.168, -0.17, 0.163], wrist: [0.4, 0.25, -0.05],
+    curls: { thumb: [0.861, 1.059, 1.065], index: [0.349, 0.046, 0.048], middle: [0.955, 0.756, 0.637], ring: [0.956, 0.667, 0.605], pinky: [0.865, 0.528, 0.521] },
   };
   parts.support = {
     on: parts.body, at: [-0.014, 0.012, -0.32], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],
@@ -241,8 +241,8 @@ export function hunting(add, parts, screw, { slab, beam, turned, bar, pin, engra
 
   parts.spent = new THREE.Group().add(new THREE.Mesh(turned([[-0.029, 0], [-0.029, 0.0072], [-0.028, 0.0076, 1], [-0.024, 0.0069], [0.018, 0.0065], [0.025, 0.0044, 1], [0.032, 0.0044]], 0, 0, 14), M.brass));
   parts.grip = {
-    at: [0.047, -0.107, 0.226], turn: [0.05, 0.03, -0.05], wrist: [0.4, 0.25, -0.05],
-    curls: { thumb: [0.95, 0.9, 0.7], index: [0.3, 0.1, 0.05], middle: [0.72, 0.68, 0.6], ring: [0.76, 0.68, 0.58], pinky: [0.7, 0.68, 0.5] },
+    at: [0.049, -0.09, 0.233], turn: [-0.141, -0.041, 0.216], wrist: [0.4, 0.25, -0.05],
+    curls: { thumb: [1.118, 1.06, 1.066], index: [0.162, 0.033, 0.044], middle: [0.54, 0.724, 0.847], ring: [0.507, 0.607, 0.694], pinky: [0.441, 0.357, 0.378] },
   };
   parts.support = {
     on: parts.body, at: [-0.014, 0.012, -0.32], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],
@@ -305,8 +305,12 @@ export function eagle(add, parts, screw, { handle, strap, HANDLES, slab, beam, t
 
   parts.spent = new THREE.Group().add(new THREE.Mesh(turned([[-0.018, 0], [-0.018, 0.0095], [-0.017, 0.0099, 1], [-0.013, 0.0092], [0.017, 0.0092], [0.018, 0.0085, 1]], 0, 0, 14), M.brass));
   parts.grip = {
-    at: [0.057, -0.075, 0.098], turn: [-0.195, 0.326, -0.042], wrist: [0.3, 0.2, -0.05],
-    curls: { thumb: [1.05, 1.05, 1.05], index: [0.092, 0.085, 0.132], middle: [0.618, 0.759, 0.723], ring: [0.529, 0.743, 0.513], pinky: [0.205, 0.685, 0.398] },
+    at: [0.048, -0.066, 0.102], turn: [-0.236, -0.119, 0.288], wrist: [0.3, 0.2, -0.05],
+    curls: { thumb: [0.945, 1.054, 1.063], index: [0.278, 0.048, 0.048], middle: [0.893, 0.646, 0.775], ring: [0.851, 0.532, 0.62], pinky: [0.719, 0.374, 0.378] },
+  };
+  parts.support = { // the left hand closes over the right one
+    cup: true, elbow: [-0.06, -0.56, -0.36], at: [-0.057, -0.095, 0.055], turn: [-0.546, -0.263, 0.305], wrist: [0, 0, 0],
+    curls: { thumb: [0.09, 0.983, 0.656], index: [0.459, 0.386, 0.047], middle: [0.961, 0.48, 0.134], ring: [0.88, 0.491, 0.244], pinky: [0.624, 0.605, 0.188] },
   };
   parts.pull = add(new THREE.Group()); // the left hand on the slide, which snaps home without it
   parts.reach = { rack: { // over the top of the slide
@@ -376,8 +380,8 @@ export function doubleBarrel(add, parts, screw, { handle, strap, HANDLES, slab, 
   add(slab([[-0.16, 0.1], [-0.16, 0.105], [-0.178, 0.1015], [-0.178, 0.0965]], 0.011, 0.001), M.blued); // safety
 
   parts.grip = {
-    at: [0.061, -0.038, 0.192], turn: [-0.286, 0.389, 0.085], wrist: [0.4, 0.25, -0.05],
-    curls: { thumb: [1.05, 1.05, 1.05], index: [-0.023, 0.107, 0.093], middle: [0.631, 0.777, 0.492], ring: [0.602, 0.653, 0.611], pinky: [0.467, 0.449, 0.363] },
+    at: [0.046, -0.044, 0.196], turn: [-0.189, -0.099, 0.212], wrist: [0.4, 0.25, -0.05],
+    curls: { thumb: [0.994, 1.062, 1.071], index: [0.27, 0.043, 0.048], middle: [0.954, 0.713, 0.625], ring: [0.935, 0.647, 0.475], pinky: [0.873, 0.477, 0.455] },
   };
   parts.support = {
     on: barrels, at: [-0.014, 0.007, -0.128], turn: [-0.023, -0.664, 1.533], wrist: [-0.125, 0.547, 0.035],

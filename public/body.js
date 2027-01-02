@@ -1,6 +1,7 @@
 import * as THREE from './three.module.js';
 import { buildWeapons } from './weapons.js';
 import { WEAPONS } from './shared.js';
+import { lighter } from './lighter.js';
 import { buildSoldier, soldierMaterial, mergeParts, WRIST_IN_FIST, ANKLE, DIR, UPPER, FORE, THIGH, SHIN } from './foeparts.js';
 import { createRagdoll, floorUnder, wallNear, HIP, SHOULDER, HEAD, ELBOW, WRIST, KNEE, ANKLE as ANKLES, TOE } from './ragdoll.js';
 
@@ -154,8 +155,22 @@ function copy(body) {
   mesh.bind(new THREE.Skeleton(body.mesh.skeleton.bones.map(now), body.mesh.skeleton.boneInverses), body.mesh.bindMatrix);
   return { root, mesh, hold: now(body.hold), guns: body.guns.map(now), bones: all(body.bones), joints: body.joints, uniforms };
 }
+// Every shape in three weights: as built, for a few metres away, and for far away
+const levels = new Map(), CELLS = { body: [0.024, 0.05], gun: [0.012, 0.03] };
+function weigh(body) {
+  body.root.traverse((o) => {
+    if (!o.isMesh || levels.has(o.geometry)) return;
+    const g = o.geometry, all = [g];
+    for (const cell of o === body.mesh ? CELLS.body : CELLS.gun) {
+      const last = all.at(-1);
+      if (last.index?.count > 900) { const next = lighter(g, cell); all.push(next.index.count < last.index.count * 0.75 ? next : last); } else all.push(last);
+    }
+    levels.set(g, all);
+  });
+}
 export function createFoes(scene, envMap, count) {
   const first = build(envMap), bodies = [first];
+  weigh(first);
   while (bodies.length < count) bodies.push(copy(first));
   return bodies.map((body) => { scene.add(body.root); return animate(body); });
 }
@@ -657,8 +672,14 @@ function animate({ root, mesh, bones, joints, uniforms, hold, guns }) {
     cut = swap = 1; kick = thump = slam = ride = 0; sinceShot = 9;
   }
 
+  const shapes = [];
+  root.traverse((o) => { if (levels.has(o.geometry)) shapes.push([o, levels.get(o.geometry)]); });
+  let level = 0;
   return {
     root, look, pose: null, colour: undefined,
+    // 0: as built, 1: lighter, 2: for far away
+    detail(next) { if (next !== level) { level = next; for (const [o, all] of shapes) o.geometry = all[next]; } },
+    get level() { return level; },
     setLook(next) {
       Object.assign(look, next);
       uniforms.paint.value.set(next.armour).multiplyScalar(next.pale ? 0.9 : 0.46);

@@ -5,6 +5,7 @@ import { WEAPONS } from './shared.js';
 import { createHand } from './hands.js';
 import { pose, sample, prepare } from './karambit.js';
 import { sfx } from './sfx.js';
+import { lighter } from './lighter.js';
 
 // The arms and weapon you see in first person. Everything is in the gun camera's space: x right, y up, -z away.
 // Motion is a sum of layers, each a list [x, y, z, pitch, yaw, roll]. Position and rotation run on springs of their own,
@@ -50,14 +51,14 @@ function curve(keys, t) {
 // In the order of WEAPONS. at: where it is held. weight: how much it drags behind the view. elbow: where the right forearm comes from.
 // kick: what a shot pushes into the recoil spring, and how much of it is random. climb: how far a burst lifts the muzzle
 const FEEL = [
-  { at: [0.245, -0.172, -0.68, 0, 0.1, 0], weight: 0.85, sway: [[3.6, 2.7], [0.55, 0.4]], body: [[2.9, 2.5], [0.5, 0.42]], recoil: [[4.4, 3.3], [0.42, 0.36]],
+  { at: [0.245, -0.172, -0.68, 0, 0.1, 0], weight: 0.85, sway: [[3.6, 2.7], [0.55, 0.4]], body: [[2.9, 2.5], [0.5, 0.42]], recoil: [[4.4, 3.3], [0.42, 0.36]], elbow: [0.38, -0.56, -0.24],
     kick: [0, 0.9, 3.4, 11.5, 1, -2.8], stray: [0.3, 0, 0, 0, 1.2, 1.6] },
   { at: [0.17, -0.23, -0.69, 0.02, 0.09, 0], weight: 1.25, sway: [[2.8, 2], [0.55, 0.42]], body: [[2.3, 1.9], [0.5, 0.42]], recoil: [[4.2, 3.2], [0.48, 0.44]], elbow: [0.4, -0.52, -0.2],
     kick: [0, 0.55, 4.6, 6.4, 0, 2.4], stray: [0.2, 0, 0, 0, 0.9, 1.6] },
   { at: [0.27, -0.16, -0.6, 0, 0, 0], weight: 0.7, sway: [[4, 3.2], [0.55, 0.45]], body: [[3.1, 2.8], [0.5, 0.45]], recoil: [[5, 5], [0.5, 0.5]] },
   { at: [0.17, -0.2, -0.66, 0.02, 0.08, 0], weight: 1.1, sway: [[3, 2.2], [0.55, 0.42]], body: [[2.5, 2.1], [0.5, 0.42]], recoil: [[7, 6], [0.5, 0.5]], elbow: [0.4, -0.52, -0.2],
     kick: [0, 0.25, 2.7, 2.6, 0, 0.5], stray: [0.25, 0.1, 0.3, 0.8, 1.3, 1.5], climb: 0.016 },
-  { at: [0.245, -0.19, -0.66, 0, 0.1, 0], weight: 1, sway: [[3.3, 2.4], [0.55, 0.4]], body: [[2.7, 2.3], [0.5, 0.42]], recoil: [[3.9, 2.8], [0.45, 0.4]],
+  { at: [0.245, -0.19, -0.66, 0, 0.1, 0], weight: 1, sway: [[3.3, 2.4], [0.55, 0.4]], body: [[2.7, 2.3], [0.5, 0.42]], recoil: [[3.9, 2.8], [0.45, 0.4]], elbow: [0.38, -0.56, -0.24],
     kick: [0, 1.3, 4.4, 13.5, 1.2, -3.4], stray: [0.4, 0, 0, 1, 1.4, 1.8] },
   { at: [0.17, -0.225, -0.69, 0.02, 0.09, 0], weight: 1.15, sway: [[2.9, 2.1], [0.55, 0.42]], body: [[2.4, 2], [0.5, 0.42]], recoil: [[4.3, 3.3], [0.48, 0.44]], elbow: [0.4, -0.52, -0.2],
     kick: [0, 0.7, 5, 8.5, 0, 2], stray: [0.3, 0, 0, 0, 1.4, 2] },
@@ -91,7 +92,7 @@ const SPENT = {
 // at: [time, sound or function name] events.
 const CLIPS = {
   draw: [
-    { length: 0.62, spin: [[0, -1.3], [0.38, -0.02], [0.43, 0]], open: [[0, 1], [0.32, 1], [0.45, 0]],
+    { length: 0.62, down: [[0, 1], [0.34, 1], [0.6, 0]], spin: [[0, -1.3], [0.38, -0.02], [0.43, 0]], open: [[0, 1], [0.32, 1], [0.45, 0]],
       x: [[0, 0.06], [0.2, -0.03], [0.62, 0]], y: [[0, -0.36], [0.14, 0.05], [0.36, 0.045], [0.46, -0.024], [0.62, 0]], z: [[0, -0.12], [0.3, -0.12], [0.46, 0.02], [0.62, 0]],
       rx: [[0, -0.2], [0.3, 0.12], [0.46, -0.1], [0.62, 0]], ry: [[0, 1], [0.28, 0.85], [0.47, 0.04], [0.62, 0]], rz: [[0, 0.3], [0.3, -0.1], [0.47, 0.07], [0.62, 0]], at: [[0.02, 'spin'], [0.43, 'cock']] },
     { length: 0.75, pump: [[0, 0], [0.28, 0], [0.4, 1], [0.45, 1], [0.55, 0]],
@@ -101,7 +102,7 @@ const CLIPS = {
     { length: 0.8, grab: [[0, 1], [0.3, 1], [0.58, 0]], mag: [[0, 0.5], [0.16, 0.45], [0.28, 0]], bolt: [[0, 1], [0.46, 1], [0.51, 0]],
       x: [[0, 0.06], [0.28, 0], [0.8, 0]], y: [[0, -0.5], [0.22, 0.03], [0.32, 0.045], [0.56, -0.012], [0.8, 0]], z: [[0, 0.1], [0.26, 0], [0.5, 0.02], [0.8, 0]],
       rx: [[0, -0.5], [0.24, 0.2], [0.34, 0.24], [0.56, -0.03], [0.8, 0]], ry: [[0, 0.4], [0.3, 0.2], [0.8, 0]], rz: [[0, 0.5], [0.24, -0.3], [0.4, -0.24], [0.62, 0.04], [0.8, 0]], at: [[0.22, 'magIn'], [0.46, 'slideForward']] },
-    { length: 0.62, slide: [[0, 1], [0.32, 1], [0.37, 0]],
+    { length: 0.62, down: [[0, 1], [0.16, 0.9], [0.5, 0]], slide: [[0, 1], [0.32, 1], [0.37, 0]],
       x: [[0, 0.06], [0.2, -0.01], [0.62, 0]], y: [[0, -0.42], [0.2, 0.04], [0.34, 0.03], [0.46, -0.018], [0.62, 0]], z: [[0, 0.04], [0.2, 0.02], [0.34, 0.02], [0.42, -0.02], [0.62, 0]],
       rx: [[0, -0.7], [0.22, 0.26], [0.34, 0.2], [0.46, -0.06], [0.62, 0]], ry: [[0, 0.4], [0.24, 0.12], [0.62, 0]], rz: [[0, 0.5], [0.24, -0.2], [0.36, -0.14], [0.48, 0.05], [0.62, 0]], at: [[0.32, 'slideForward']] },
     { length: 0.72, barrels: [[0, 0.75], [0.25, 0.7], [0.38, 0]],
@@ -127,7 +128,7 @@ const CLIPS = {
     at: [[0.18, 'breakOpen'], [0.38, 'eject'], [0.7, 'fresh'], [0.98, 'shellsIn'], [1.08, 'letGo'], [1.41, 'snapShut']] },
   inspect: [
     { length: 3.5, // a look at the left side, two turns on the finger, one back, then the cylinder is thumbed round
-      spin: [[0, 0], [0.75, 0], [0.86, 0.06], [1.5, -2], [1.62, -2.06], [2.05, -1], [2.12, -1]], open: [[0, 0], [0.62, 0], [0.78, 1], [2.02, 1], [2.16, 0]],
+      down: [[0, 0], [0.38, 1], [3.02, 1], [3.45, 0]], spin: [[0, 0], [0.75, 0], [0.86, 0.06], [1.5, -2], [1.62, -2.06], [2.05, -1], [2.12, -1]], open: [[0, 0], [0.62, 0], [0.78, 1], [2.02, 1], [2.16, 0]],
       x: [[0, 0], [0.4, -0.1], [0.75, -0.07], [2.1, -0.07], [2.7, -0.1], [3.05, -0.08], [3.5, 0]],
       y: [[0, 0], [0.4, 0.09], [0.62, 0.08], [0.85, 0.12], [1.5, 0.1], [1.62, 0.13], [2.05, 0.11], [2.18, 0.05], [2.4, 0.075], [3.0, 0.06], [3.25, -0.015], [3.5, 0]],
       z: [[0, 0], [0.4, 0.08], [0.85, -0.08], [2.05, -0.08], [2.55, 0.16], [3.0, 0.13], [3.5, 0]],
@@ -155,7 +156,7 @@ const CLIPS = {
       rz: [[0, 0], [0.45, -0.45], [1.1, -0.4], [1.8, -0.24], [2.7, -0.3], [3.3, 0.26], [3.7, 0.3], [4.1, -0.03], [4.3, 0]],
       at: [[1.22, 'magOut'], [2.54, 'magIn']] },
     { length: 3.7, // both sides, then the left hand draws the slide back to show the cartridge
-      rack: [[0, 0], [1.5, 0], [2.0, 1], [2.58, 1], [3.0, 0]], pull: [[0, 0], [2.06, 0], [2.24, 0.85], [2.52, 0.85], [2.6, 1], [3.1, 1]], slide: [[0, 0], [2.06, 0], [2.24, 0.85], [2.52, 0.85], [2.57, 0]],
+      down: [[0, 0], [0.38, 1], [1.5, 1], [2.0, 0]], rack: [[0, 0], [1.5, 0], [2.0, 1], [2.58, 1], [3.0, 0]], pull: [[0, 0], [2.06, 0], [2.24, 0.85], [2.52, 0.85], [2.6, 1], [3.1, 1]], slide: [[0, 0], [2.06, 0], [2.24, 0.85], [2.52, 0.85], [2.57, 0]],
       x: [[0, 0], [0.4, -0.1], [0.85, -0.09], [1.3, -0.11], [1.6, -0.1], [2.1, -0.12], [2.5, -0.12], [3.2, -0.01], [3.7, 0]],
       y: [[0, 0], [0.4, 0.09], [0.85, 0.1], [1.3, 0.09], [1.6, 0.085], [2.1, 0.06], [2.5, 0.06], [2.64, 0.045], [3.3, -0.012], [3.7, 0]],
       z: [[0, 0], [0.4, 0.06], [0.85, 0.07], [1.3, 0.13], [1.6, 0.12], [2.1, 0.0], [2.24, 0.02], [2.5, 0.02], [2.62, -0.02], [3.7, 0]],
@@ -238,7 +239,7 @@ export function createViewModel(gunScene, reflections) {
   for (const { grip } of parts) if (grip) { grip.joints = asJoints(grip.curls); hold(right, grip); grip.p = right.group.position.clone(); grip.q = right.group.quaternion.clone(); }
   // where the left hand holds on, relative to the part it holds
   const holding = (grip) => { hold(support, grip).group.updateMatrix(); return Object.assign(grip, { matrix: support.group.matrix.clone(), joints: asJoints(grip.curls) }); };
-  for (const g of parts) { if (g.support) holding(g.support); if (g.reach) Object.values(g.reach).forEach(holding); }
+  for (const [i, g] of parts.entries()) { if (g.support) { g.support.on ??= guns[i]; holding(g.support); } if (g.reach) Object.values(g.reach).forEach(holding); }
   support.group.scale.setScalar(1.35 * SCALE);
   gunScene.add(support.group);
   const thrown = guns.map((_, i) => Array.from({ length: SPENT[i]?.most ?? 0 }, () => {
@@ -250,7 +251,7 @@ export function createViewModel(gunScene, reflections) {
   }));
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const layers = FEEL.map((f) => ({ sway: springs(...f.sway), body: springs(...f.body), recoil: springs(...f.recoil), loose: springs(...(f.elbow ? LOOSE_LONG : LOOSE)) }));
+  const layers = FEEL.map((f) => ({ sway: springs(...f.sway), body: springs(...f.body), recoil: springs(...f.recoil), loose: springs(...(f.at[0] < 0.2 ? LOOSE_LONG : LOOSE)) }));
   const drum = springs([7, 7], [0.36, 0.36]), elbowLag = springs([2.4, 2.4], [0.5, 0.5]);
   let time = 0, weapon = -1, stride = 0, pace = 0, clicks = 0, sinceShot = 9, cocked = true, racked = true, emptied = true, climb = 0, run = 0, fidget = 3;
   const fingers = Array.from({ length: 5 }, () => [0, 0, 0]), slow = new Array(6).fill(0);
@@ -372,7 +373,7 @@ export function createViewModel(gunScene, reflections) {
       if (!blade()) layers[weapon].loose.push([-0.12, 0.3, -0.1, 0.9, -0.5, 0.8]); // it swings up into the hands
       run = 0;
     }
-    const feel = FEEL[weapon], gun = parts[weapon], long = !!gun.support, { sway, body, recoil, loose } = layers[weapon], gentle = calm.matches ? 0.35 : 1, ease = (rate) => 1 - Math.exp(-rate * dt);
+    const feel = FEEL[weapon], gun = parts[weapon], long = !!gun.support && !gun.support.cup, { sway, body, recoil, loose } = layers[weapon], gentle = calm.matches ? 0.35 : 1, ease = (rate) => 1 - Math.exp(-rate * dt);
 
     // ---------- what the player's body does ----------
     const now = [cam.x, cam.y, cam.z, cam.yaw, cam.pitch];
@@ -617,8 +618,23 @@ export function createViewModel(gunScene, reflections) {
     leftAt = 0;
   }
 
+  // for slow computers: hands and guns with a fraction of their triangles
+  const heavy = [];
+  let isLight = false;
+  function light(on) {
+    if (on === isLight) return;
+    isLight = on;
+    if (on && !heavy.length) gunScene.traverse((o) => {
+      const g = o.geometry, count = g?.index?.count ?? g?.attributes.position?.count ?? 0;
+      if (!o.isMesh || o.isInstancedMesh || count < 6000) return;
+      const known = heavy.find(([, full]) => full === g);
+      heavy.push([o, g, known ? known[2] : lighter(g, o.isSkinnedMesh ? 0.0034 : 0.0045)]);
+    });
+    for (const [o, full, less] of heavy) o.geometry = on ? less : full;
+  }
+
   return {
-    update,
+    update, light,
     get weapon() { return weapon; },
     muzzle: (to) => guns[weapon].userData.muzzle.getWorldPosition(to),
     // empty: the double barrel has to be loaded again
